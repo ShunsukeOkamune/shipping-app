@@ -1,0 +1,140 @@
+// タスク一覧：終わっていないものを出荷予定日順に。種別・状態・部門で絞り込む。
+import { call } from '../api';
+import { state } from '../state';
+import {
+  autoRefresh,
+  filterMine,
+  FLOWS,
+  fmtDate,
+  mineToggle,
+  STATUS_LABELS,
+  taskCard,
+  TYPE_LABELS,
+  type TaskList,
+  type TaskStatus,
+  type TaskType,
+} from '../tasks';
+import { h, mount } from '../ui';
+
+const FILTER_KEY = 'shipping.listFilter';
+
+interface Filter {
+  type: TaskType | '';
+  status: TaskStatus | '';
+  department: string;
+}
+
+function loadFilter(): Filter {
+  try {
+    return { type: '', status: '', department: '', ...JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') };
+  } catch {
+    return { type: '', status: '', department: '' };
+  }
+}
+
+function select(options: [string, string][], value: string, onChange: (v: string) => void, label: string): HTMLSelectElement {
+  const el = h(
+    'select',
+    { 'aria-label': label },
+    options.map(([v, text]) => h('option', { value: v, selected: v === value }, text)),
+  ) as HTMLSelectElement;
+  el.addEventListener('change', () => onChange(el.value));
+  return el;
+}
+
+export function renderList(main: HTMLElement): () => void {
+  const f = loadFilter();
+  const save = () => {
+    localStorage.setItem(FILTER_KEY, JSON.stringify(f));
+    void load();
+  };
+  const openStatuses = Array.from(new Set(Object.values(FLOWS).flat())).filter(
+    (s) => s !== 'shipped' && s !== 'done' && s !== 'review',
+  );
+  const body = h('div', {}, h('p', { class: 'center muted' }, '読み込み中…'));
+  mount(
+    main,
+    h(
+      'div',
+      { class: 'page' },
+      h('div', { class: 'row-between' }, h('h1', { class: 'page-title' }, 'タスク一覧'), mineToggle(() => void load())),
+      h(
+        'div',
+        { class: 'filters' },
+        select(
+          [['', 'すべての種別'], ...(Object.entries(TYPE_LABELS) as [string, string][])],
+          f.type,
+          (v) => {
+            f.type = v as Filter['type'];
+            save();
+          },
+          '種別',
+        ),
+        select(
+          [['', 'すべての状態'], ...openStatuses.map((s): [string, string] => [s, STATUS_LABELS[s]])],
+          f.status,
+          (v) => {
+            f.status = v as Filter['status'];
+            save();
+          },
+          '状態',
+        ),
+        select(
+          [['', 'すべての部門'], ...(state.masters?.departments ?? []).map((d): [string, string] => [d.id, d.name])],
+          f.department,
+          (v) => {
+            f.department = v;
+            save();
+          },
+          '部門',
+        ),
+      ),
+      body,
+    ),
+  );
+
+  let loading = false;
+  async function load() {
+    if (loading) return;
+    loading = true;
+    try {
+      const r = await call<TaskList>('tasks.list', {
+        scope: 'open',
+        department: f.department || undefined,
+        types: f.type ? [f.type] : undefined,
+      });
+      let tasks = filterMine(r.tasks);
+      if (f.status) tasks = tasks.filter((t) => t.status === f.status);
+      if (!tasks.length) {
+        mount(body, h('p', { class: 'muted center' }, '条件に合うタスクはありません。'));
+        return;
+      }
+      // 出荷予定日ごとに見出しを付ける
+      const groups = new Map<string, typeof tasks>();
+      for (const t of tasks) {
+        const key = t.shipDate < r.today ? 'late' : t.shipDate;
+        groups.set(key, [...(groups.get(key) ?? []), t]);
+      }
+      mount(
+        body,
+        ...Array.from(groups.entries()).flatMap(([d, list]) => [
+          h(
+            'h2',
+            { class: `section-title${d === 'late' ? ' late' : ''}` },
+            d === 'late' ? '予定日を過ぎたもの' : d === r.today ? `${fmtDate(d)} 今日` : fmtDate(d),
+            h('span', { class: 'count' }, `${list.length}件`),
+          ),
+          ...list.map((t) => taskCard(t, r.today, () => void load())),
+        ]),
+        r.truncated ? h('p', { class: 'muted' }, '件数が多いため、先頭の500件だけ表示しています。') : null,
+      );
+    } catch (e) {
+      mount(body, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした'));
+    } finally {
+      loading = false;
+    }
+  }
+
+  void load();
+  return autoRefresh(() => void load());
+}

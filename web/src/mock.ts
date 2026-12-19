@@ -1,162 +1,200 @@
-// 手元で画面だけ試すための仮のAPI（VITE_API_URL=mock のときだけ読み込まれる。本番には入らない）。
-// データはこのブラウザの localStorage に保存される。PINのハッシュ化などは省略している。
+// 手元で画面を試すための仮のAPI（VITE_API_URL=mock のときだけ読み込まれる。本番には入らない）。
+// 本物の GAS と同じ処理（gas/src/router.ts）を、ブラウザの中のデータで動かす。
+// データはこのブラウザの localStorage に保存される。
+import type { Crypto, Db, Table } from '../../gas/src/core/deps';
+import type { Staff, Task, TaskItem } from '../../gas/src/core/types';
+import { hashPin } from '../../gas/src/core/pin';
+import { jstDate } from '../../gas/src/core/workflow';
+import { handle, type Platform } from '../../gas/src/router';
+import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS } from '../../gas/src/schema';
 
-interface MockStaff {
-  id: string;
-  name: string;
-  departments: string[];
-  role: 'admin' | 'lead' | 'staff';
-  pin: string;
-  active: boolean;
-  failed: number;
-  lockedUntil: number;
-  version: number;
+const KEY = 'shipping.mock.v2';
+const PEPPER = 'mock-pepper';
+
+class MemTable<T extends object> implements Table<T> {
+  constructor(
+    public rows: T[],
+    private key: keyof T,
+  ) {}
+  all() {
+    return this.rows.slice();
+  }
+  find(pred: (r: T) => boolean) {
+    return this.rows.find(pred);
+  }
+  insert(row: T) {
+    this.rows.push({ ...row });
+  }
+  update(keyValue: string, patch: Partial<T>) {
+    const i = this.rows.findIndex((r) => String(r[this.key]) === keyValue);
+    if (i < 0) return false;
+    this.rows[i] = { ...this.rows[i], ...patch };
+    return true;
+  }
+  remove(pred: (r: T) => boolean) {
+    const before = this.rows.length;
+    this.rows = this.rows.filter((r) => !pred(r));
+    return before - this.rows.length;
+  }
 }
 
-interface MockState {
-  staff: MockStaff[];
-  sessions: Record<string, string>;
+// 試験用なので暗号の強さは要らない。同じ入力から同じ16進文字列が出ればよい
+function weakHash(s: string): string {
+  let out = '';
+  for (let round = 0; round < 8; round++) {
+    let h = 0x811c9dc5 ^ round;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    out += h.toString(16).padStart(8, '0');
+  }
+  return out;
 }
 
-const KEY = 'shipping.mock';
-const DEPARTMENTS = [
-  { id: 'kaju', name: '果樹', color: '#e8890c' },
-  { id: 'sanrin', name: '山林', color: '#2e7d32' },
-  { id: 'ryokka', name: '緑化', color: '#1565c0' },
-];
+const mockCrypto: Crypto = {
+  hmacHex: (m, k) => weakHash(`${k}|${m}`),
+  sha256Hex: (m) => weakHash(m),
+  randomHex: (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join(''),
+  randomInt: (max) => crypto.getRandomValues(new Uint32Array(1))[0] % max,
+};
 
-function load(): MockState {
-  const raw = localStorage.getItem(KEY);
-  if (raw) return JSON.parse(raw);
-  const s: MockState = {
-    staff: [
-      { id: 'S001', name: '岡宗（試験用）', departments: ['kaju', 'sanrin', 'ryokka'], role: 'admin', pin: '1234', active: true, failed: 0, lockedUntil: 0, version: 1 },
-      { id: 'S002', name: '果樹 太郎（試験用）', departments: ['kaju'], role: 'staff', pin: '1111', active: true, failed: 0, lockedUntil: 0, version: 1 },
-    ],
-    sessions: {},
+const KEYS: Record<keyof Db, string> = {
+  staff: 'id',
+  sessions: 'tokenHash',
+  departments: 'id',
+  shippingMethods: 'id',
+  auditLog: 'at',
+  tasks: 'id',
+  taskItems: 'id',
+  devices: 'id',
+};
+
+type Store = Record<keyof Db, object[]>;
+
+function staffRow(id: string, name: string, departments: string[], role: Staff['role'], pin: string): Staff {
+  const now = new Date().toISOString();
+  return {
+    id,
+    name,
+    departments,
+    role,
+    pinHash: hashPin(mockCrypto, pin, id, PEPPER),
+    pinSalt: id,
+    active: true,
+    failedCount: 0,
+    lockedUntil: '',
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
   };
-  save(s);
-  return s;
 }
 
-function save(s: MockState) {
-  localStorage.setItem(KEY, JSON.stringify(s));
+/** 最初に入れておく試験用データ（今日の日付に合わせて作る） */
+function seed(): Store {
+  const now = new Date();
+  const day = (n: number) => jstDate(new Date(now.getTime() + n * 86_400_000));
+  const iso = now.toISOString();
+  const task = (t: Partial<Task> & Pick<Task, 'id' | 'type' | 'status' | 'department' | 'shipDate'>): Task => ({
+    title: '',
+    startDate: '',
+    deliveryDate: '',
+    orderDate: '',
+    customerName: '',
+    shipTo: '',
+    shippingMethod: '',
+    assignees: [],
+    channel: '',
+    sourceLink: '',
+    fieldNote: '',
+    freeeOrderId: '',
+    freeeDeliveryId: '',
+    freeeSyncStatus: '',
+    calendarEventId: '',
+    createdBy: 'S001',
+    createdAt: iso,
+    completedBy: '',
+    completedAt: '',
+    updatedAt: iso,
+    version: 1,
+    ...t,
+  });
+  const item = (taskId: string, n: number, itemName: string, quantity: number, unit: string, packageCount = 0): TaskItem => ({
+    id: `${taskId}-${n}`,
+    taskId,
+    itemName,
+    quantity,
+    unit,
+    packageCount,
+    spare: 0,
+    freeeOrderLineId: '',
+  });
+  return {
+    staff: [
+      staffRow('S001', '岡宗（試験用）', ['kaju', 'sanrin', 'ryokka'], 'admin', '1234'),
+      staffRow('S002', '果樹 太郎（試験用）', ['kaju'], 'staff', '1111'),
+      staffRow('S003', '山林 花子（試験用）', ['sanrin', 'ryokka'], 'lead', '2222'),
+    ],
+    sessions: [],
+    departments: INITIAL_DEPARTMENTS.map((d) => ({ ...d })),
+    shippingMethods: INITIAL_SHIPPING_METHODS.map((m) => ({ ...m })),
+    auditLog: [],
+    tasks: [
+      task({ id: 'T00001', type: 'order', status: 'preparing', department: 'kaju', shipDate: day(-1), customerName: '高知青果', shippingMethod: 'yamato', assignees: ['S002'], channel: 'fax', fieldNote: '箱は2L' }),
+      task({ id: 'T00002', type: 'order', status: 'confirmed', department: 'kaju', shipDate: day(0), customerName: '山田商店', shipTo: '（試験用の住所）', shippingMethod: 'yamato', assignees: ['S002'], channel: 'phone' }),
+      task({ id: 'T00003', type: 'order', status: 'packed', department: 'kaju', shipDate: day(0), customerName: 'みどり直売所', shippingMethod: 'pickup' }),
+      task({ id: 'T00004', type: 'own', status: 'preparing', department: 'ryokka', shipDate: day(0), title: 'サンプル送付', customerName: '△△造園', shippingMethod: 'sagawa', assignees: ['S003'] }),
+      task({ id: 'T00005', type: 'work', status: 'todo', department: 'sanrin', shipDate: day(0), title: '苗木の植え付け準備', assignees: ['S003'] }),
+      task({ id: 'T00006', type: 'order', status: 'confirmed', department: 'sanrin', shipDate: day(3), customerName: '森林組合', shippingMethod: 'sagawa', assignees: ['S003'] }),
+      task({ id: 'T00007', type: 'order', status: 'shipped', department: 'kaju', shipDate: day(-2), customerName: '道の駅', shippingMethod: 'yamato', completedBy: 'S002', completedAt: new Date(now.getTime() - 2 * 86_400_000).toISOString() }),
+    ],
+    taskItems: [
+      item('T00001', 1, 'ゆず', 20, 'kg', 2),
+      item('T00002', 1, 'ゆず', 10, 'kg', 1),
+      item('T00002', 2, 'ゆず果汁', 6, '本', 1),
+      item('T00003', 1, '文旦', 5, '箱', 5),
+      item('T00004', 1, 'ヤマモモ苗', 3, '本', 1),
+      item('T00006', 1, 'ヒノキ苗', 200, '本', 4),
+      item('T00007', 1, 'ゆず', 15, 'kg', 2),
+    ],
+    devices: [],
+  };
 }
 
-const pub = (s: MockStaff) => ({
-  id: s.id,
-  name: s.name,
-  departments: s.departments,
-  role: s.role,
-  active: s.active,
-  locked: s.lockedUntil > Date.now(),
-  version: s.version,
-});
+function loadStore(): Store {
+  const raw = localStorage.getItem(KEY);
+  if (raw) {
+    try {
+      return JSON.parse(raw) as Store;
+    } catch {
+      // 壊れていたら作り直す
+    }
+  }
+  return seed();
+}
 
-const fail = (code: string, message: string) => ({ ok: false, error: { code, message } });
-const pin6 = () => String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0');
+const platform: Platform = {
+  withLock: (fn) => fn(),
+  cacheGet: (k) => sessionStorage.getItem(`shipping.mock.req.${k}`),
+  cachePut: (k, v) => sessionStorage.setItem(`shipping.mock.req.${k}`, v),
+};
 
 export async function mockHandle(body: string): Promise<any> {
-  await new Promise((r) => setTimeout(r, 250));
-  const req = JSON.parse(body);
-  const st = load();
-  const p = req.payload ?? {};
-  const me = st.staff.find((s) => s.id === st.sessions[req.token] && s.active);
-  const needAdmin = String(req.action).startsWith('admin.');
-  if (!['auth.staffList', 'auth.login', 'auth.logout'].includes(req.action)) {
-    if (!me) return fail('AUTH_REQUIRED', 'ログインしてください');
-    if (needAdmin && me.role !== 'admin') return fail('FORBIDDEN', 'この操作をする権限がありません');
+  await new Promise((r) => setTimeout(r, 200));
+  const store = loadStore();
+  const tables = {} as Record<keyof Db, MemTable<object>>;
+  for (const k of Object.keys(KEYS) as (keyof Db)[]) {
+    tables[k] = new MemTable(store[k] ?? [], KEYS[k] as never);
   }
-  const find = (id: string) => st.staff.find((s) => s.id === id);
-  const done = (data: unknown) => {
-    save(st);
-    return { ok: true, data };
-  };
+  const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn };
+  const res = handle(body, deps, platform, console.error);
+  const next = {} as Store;
+  for (const k of Object.keys(tables) as (keyof Db)[]) next[k] = tables[k].rows;
+  localStorage.setItem(KEY, JSON.stringify(next));
+  return res;
+}
 
-  switch (req.action) {
-    case 'auth.staffList':
-      return done(st.staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, departments: s.departments })));
-    case 'auth.login': {
-      const s = find(p.staffId);
-      if (!s || !s.active) return fail('AUTH_FAILED', '名前かPINが正しくありません');
-      if (s.lockedUntil > Date.now()) return fail('LOCKED', 'PINを続けて間違えたため、しばらくログインできません');
-      if (s.pin !== p.pin) {
-        s.failed++;
-        if (s.failed >= 5) {
-          s.failed = 0;
-          s.lockedUntil = Date.now() + 15 * 60_000;
-          save(st);
-          return fail('LOCKED', 'PINを5回間違えたため、15分間ログインできません');
-        }
-        save(st);
-        return fail('AUTH_FAILED', '名前かPINが正しくありません');
-      }
-      s.failed = 0;
-      const token = crypto.randomUUID();
-      st.sessions[token] = s.id;
-      return done({ token, staff: pub(s) });
-    }
-    case 'auth.logout':
-      delete st.sessions[req.token];
-      return done({});
-    case 'auth.me':
-      return done({ staff: pub(me!) });
-    case 'masters.get':
-      return done({
-        departments: DEPARTMENTS,
-        staff: st.staff.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name, departments: s.departments })),
-        shippingMethods: [
-          { id: 'yamato', name: 'ヤマト運輸' },
-          { id: 'sagawa', name: '佐川急便' },
-          { id: 'pickup', name: '引き取り' },
-        ],
-      });
-    case 'admin.staff.list':
-      return done(st.staff.map(pub));
-    case 'admin.staff.create': {
-      if (!p.name?.trim()) return fail('VALIDATION', '名前を入力してください');
-      const pin = pin6();
-      const s: MockStaff = {
-        id: `S${String(st.staff.length + 1).padStart(3, '0')}`,
-        name: p.name.trim(),
-        departments: p.departments,
-        role: p.role,
-        pin,
-        active: true,
-        failed: 0,
-        lockedUntil: 0,
-        version: 1,
-      };
-      st.staff.push(s);
-      return done({ staff: pub(s), pin });
-    }
-    case 'admin.staff.update': {
-      const s = find(p.id);
-      if (!s) return fail('NOT_FOUND', '担当者が見つかりません');
-      if (p.version !== undefined && p.version !== s.version) return fail('CONFLICT', 'ほかの人が先に変更しました');
-      if (s.id === me!.id && p.role !== 'admin') return fail('VALIDATION', '自分自身の管理者権限は外せません');
-      Object.assign(s, { name: p.name.trim(), departments: p.departments, role: p.role, version: s.version + 1 });
-      return done({ staff: pub(s) });
-    }
-    case 'admin.staff.setActive': {
-      const s = find(p.id);
-      if (!s) return fail('NOT_FOUND', '担当者が見つかりません');
-      if (s.id === me!.id && !p.active) return fail('VALIDATION', '自分自身は無効にできません');
-      s.active = p.active;
-      s.version++;
-      if (!p.active) for (const [t, id] of Object.entries(st.sessions)) if (id === s.id) delete st.sessions[t];
-      return done({ staff: pub(s), revoked: 0 });
-    }
-    case 'admin.staff.resetPin': {
-      const s = find(p.id);
-      if (!s) return fail('NOT_FOUND', '担当者が見つかりません');
-      s.pin = pin6();
-      s.lockedUntil = 0;
-      s.failed = 0;
-      s.version++;
-      return done({ staff: pub(s), pin: s.pin });
-    }
-    default:
-      return fail('UNKNOWN_ACTION', `不明な操作です: ${req.action}`);
-  }
+/** 試験用データを最初の状態に戻す（画面の右下から呼ぶ） */
+export function resetMock(): void {
+  localStorage.removeItem(KEY);
 }

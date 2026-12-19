@@ -4,21 +4,44 @@ import './styles.css';
 import { loadCachedMe, loadMasters, saveMe, state } from './state';
 import { confirmDialog, h, mount, toast } from './ui';
 import { renderAdmin } from './views/admin';
-import { renderHome } from './views/home';
+import { renderDetail } from './views/detail';
+import { renderHistory } from './views/history';
+import { renderList } from './views/list';
 import { renderLogin } from './views/login';
+import { isMonitorDevice, renderMonitor } from './views/monitor';
+import { renderEditTask, renderNewTask } from './views/taskForm';
+import { renderToday } from './views/today';
 
 const app = document.getElementById('app')!;
+
+/** 今の画面が自動更新などを止めるための関数 */
+let cleanup: (() => void) | null = null;
 
 function navigate(hash: string) {
   if (location.hash === hash) void route();
   else location.hash = hash;
 }
 
+async function logout() {
+  // 意図せず押したときのため、確認してからログアウトする
+  const ok = await confirmDialog('ログアウトしますか？\n次に使うときは、もう一度PINを入力します。', 'ログアウトする');
+  if (!ok) return;
+  try {
+    await call('auth.logout', undefined, { write: true });
+  } catch {
+    // ログアウトは通信できなくても端末側の情報を消せばよい
+  }
+  setToken('');
+  saveMe(null);
+  navigate('#/login');
+}
+
+/** 上の帯（アプリ名・管理・ログアウト）と、下のタブ（本日・一覧・登録・履歴） */
 function shell(active: string): HTMLElement {
   const me = state.me!;
   const main = h('main', { id: 'main' });
-  const link = (hash: string, label: string) =>
-    h('a', { href: hash, class: active === hash ? 'nav-link active' : 'nav-link' }, label);
+  const tab = (hash: string, label: string, icon: string) =>
+    h('a', { href: hash, class: active === hash ? 'tab active' : 'tab', 'aria-current': active === hash ? 'page' : null }, h('span', { class: 'tab-icon', 'aria-hidden': 'true' }, icon), label);
   mount(
     app,
     h(
@@ -28,41 +51,42 @@ function shell(active: string): HTMLElement {
       h(
         'nav',
         { class: 'nav' },
-        link('#/', 'ホーム'),
-        me.role === 'admin' ? link('#/admin', '管理') : null,
-        h(
-          'button',
-          {
-            class: 'nav-link as-button',
-            onclick: async () => {
-              // 意図せず押したときのため、確認してからログアウトする
-              const ok = await confirmDialog('ログアウトしますか？\n次に使うときは、もう一度PINを入力します。', 'ログアウトする');
-              if (!ok) return;
-              try {
-                await call('auth.logout', undefined, { write: true });
-              } catch {
-                // ログアウトは通信できなくても端末側の情報を消せばよい
-              }
-              setToken('');
-              saveMe(null);
-              navigate('#/login');
-            },
-          },
-          'ログアウト',
-        ),
+        h('span', { class: 'me-name' }, me.name),
+        me.role === 'admin' ? h('a', { href: '#/admin', class: active === '#/admin' ? 'nav-link active' : 'nav-link' }, '管理') : null,
+        h('button', { class: 'nav-link as-button', onclick: () => void logout() }, 'ログアウト'),
       ),
     ),
     main,
+    h(
+      'nav',
+      { class: 'tabbar', 'aria-label': '画面の切り替え' },
+      tab('#/', '本日', '☀'),
+      tab('#/list', '一覧', '☰'),
+      tab('#/new', '登録', '＋'),
+      tab('#/history', '履歴', '⏱'),
+    ),
   );
   return main;
 }
 
 async function route(): Promise<void> {
+  cleanup?.();
+  cleanup = null;
+  document.getElementById('undo-bar')?.remove();
+  // 前の画面で開いたままのダイアログを閉じる
+  document.querySelectorAll('.overlay').forEach((el) => el.remove());
+
   if (!apiConfigured()) {
     mount(app, h('div', { class: 'page narrow' }, h('p', { class: 'error-box' }, 'APIのURLが設定されていません（VITE_API_URL）。docs/setup.md を参照してください。')));
     return;
   }
   const hash = location.hash || '#/';
+
+  // 現場モニター（鍵入りのURLで開いた端末）
+  if (hash.startsWith('#/monitor') || isMonitorDevice()) {
+    cleanup = await renderMonitor(app, hash);
+    return;
+  }
 
   if (hash === '#/login' || !getToken()) {
     await renderLogin(app, () => navigate('#/'));
@@ -86,29 +110,46 @@ async function route(): Promise<void> {
     }
   }
 
-  if (hash === '#/admin') {
-    if (state.me!.role !== 'admin') {
-      navigate('#/');
+  const [, page, id, sub] = hash.split('/');
+  switch (page) {
+    case 'admin':
+      if (state.me!.role !== 'admin') return navigate('#/');
+      await renderAdmin(shell('#/admin'));
       return;
-    }
-    await renderAdmin(shell(hash));
-    return;
+    case 'list':
+      cleanup = renderList(shell('#/list'));
+      return;
+    case 'new':
+      renderNewTask(shell('#/new'), id);
+      return;
+    case 'history':
+      renderHistory(shell('#/history'));
+      return;
+    case 'task':
+      if (sub === 'edit') await renderEditTask(shell(''), id);
+      else renderDetail(shell(''), id);
+      return;
+    default:
+      cleanup = renderToday(shell('#/'));
   }
-  shell('#/').append(renderHome());
 }
 
 setOnAuthLost(() => {
+  if (isMonitorDevice()) return; // モニターは自分の画面で知らせる
   saveMe(null);
   toast('ログインし直してください', 'error');
   navigate('#/login');
 });
 
-window.addEventListener('hashchange', () => void route());
+window.addEventListener('hashchange', () => {
+  window.scrollTo(0, 0);
+  void route();
+});
 
 // 起動時にサーバーで自分の情報を確かめ直す（無効にされた人はここでログイン画面に戻る）
 async function start() {
   await route();
-  if (getToken() && apiConfigured()) {
+  if (getToken() && apiConfigured() && !isMonitorDevice()) {
     try {
       const r = await call<{ staff: StaffPublic }>('auth.me');
       const changed = JSON.stringify(r.staff) !== JSON.stringify(state.me);

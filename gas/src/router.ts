@@ -4,7 +4,9 @@ import { hasRole } from './core/permissions';
 import { AppError, type ApiRequest, type ApiResponse, type Role } from './core/types';
 import * as admin from './handlers/admin';
 import * as auth from './handlers/auth';
+import * as devices from './handlers/devices';
 import { getMasters } from './handlers/masters';
+import * as tasks from './handlers/tasks';
 
 export interface Platform {
   /** 書き込みを直列化する（GASでは LockService） */
@@ -14,26 +16,47 @@ export interface Platform {
   cachePut(key: string, value: string): void;
 }
 
-type Handler = (deps: Deps, ctx: auth.AuthContext, payload: unknown, req: ApiRequest) => unknown;
+// ctx の型はルートの設定で決まる：role が null なら未ログイン、monitor なら端末もありうる
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Handler = (deps: Deps, ctx: any, payload: unknown, req: ApiRequest) => unknown;
 
 interface Route {
   /** null はログイン不要 */
   role: Role | null;
   write: boolean;
+  /** 現場モニター端末からも使える */
+  monitor?: boolean;
+  /** 書き込みでも二重送信対策の保存をしない（応答にトークンが入るもの） */
+  noReplay?: boolean;
   run: Handler;
 }
 
 const routes: Record<string, Route> = {
   'auth.staffList': { role: null, write: false, run: (d) => auth.staffList(d) },
-  'auth.login': { role: null, write: true, run: (d, _c, p) => auth.login(d, p) },
+  'auth.login': { role: null, write: true, noReplay: true, run: (d, _c, p) => auth.login(d, p) },
   'auth.logout': { role: null, write: true, run: (d, _c, _p, r) => auth.logout(d, r.token) },
   'auth.me': { role: 'staff', write: false, run: (d, c) => auth.me(d, c) },
-  'masters.get': { role: 'staff', write: false, run: (d) => getMasters(d) },
+  'auth.monitor': { role: null, write: true, noReplay: true, run: (d, _c, p) => auth.monitorLogin(d, p) },
+  'auth.monitorMe': { role: 'staff', monitor: true, write: false, run: (_d, c) => auth.monitorMe(c) },
+  'masters.get': { role: 'staff', monitor: true, write: false, run: (d) => getMasters(d) },
+
+  'tasks.list': { role: 'staff', monitor: true, write: false, run: (d, c, p) => tasks.listTasks(d, c, p) },
+  'tasks.get': { role: 'staff', write: false, run: (d, c, p) => tasks.getTaskDetail(d, c, p) },
+  'tasks.create': { role: 'staff', write: true, run: (d, c, p) => tasks.createTask(d, c, p) },
+  'tasks.update': { role: 'staff', write: true, run: (d, c, p) => tasks.updateTask(d, c, p) },
+  'tasks.transition': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.transitionTask(d, c, p) },
+
   'admin.staff.list': { role: 'admin', write: false, run: (d) => admin.listStaff(d) },
   'admin.staff.create': { role: 'admin', write: true, run: (d, c, p) => admin.createStaff(d, c, p) },
   'admin.staff.update': { role: 'admin', write: true, run: (d, c, p) => admin.updateStaff(d, c, p) },
   'admin.staff.setActive': { role: 'admin', write: true, run: (d, c, p) => admin.setStaffActive(d, c, p) },
   'admin.staff.resetPin': { role: 'admin', write: true, run: (d, c, p) => admin.resetPin(d, c, p) },
+  'admin.devices.list': { role: 'admin', write: false, run: (d) => devices.listDevices(d) },
+  'admin.devices.create': { role: 'admin', write: true, run: (d, c, p) => devices.createDevice(d, c, p) },
+  'admin.devices.setActive': { role: 'admin', write: true, run: (d, c, p) => devices.setDeviceActive(d, c, p) },
+  'admin.devices.resetKey': { role: 'admin', write: true, run: (d, c, p) => devices.resetDeviceKey(d, c, p) },
+  'admin.shippingMethods.list': { role: 'admin', write: false, run: (d) => devices.listShippingMethods(d) },
+  'admin.shippingMethods.save': { role: 'admin', write: true, run: (d, c, p) => devices.saveShippingMethod(d, c, p) },
 };
 
 export const ACTIONS = Object.keys(routes);
@@ -63,10 +86,10 @@ export function handle(
     if (!route) throw new AppError('UNKNOWN_ACTION', `不明な操作です: ${req.action}`);
 
     const exec = (): ApiResponse => {
-      let ctx = null as unknown as auth.AuthContext;
+      let ctx: auth.AnyContext | null = null;
       if (route.role) {
-        ctx = auth.authenticate(deps, req.token);
-        if (!hasRole(ctx.staff.role, route.role)) {
+        ctx = route.monitor ? auth.authenticate(deps, req.token, true) : auth.authenticate(deps, req.token);
+        if (ctx.staff && !hasRole(ctx.staff.role, route.role)) {
           throw new AppError('FORBIDDEN', 'この操作をする権限がありません');
         }
       }
@@ -76,10 +99,9 @@ export function handle(
     if (!route.write) return exec();
 
     // 書き込みは1件ずつ処理し、同じ clientRequestId の再送には前回の結果を返す
-    // （ログインの応答にはトークンが入るので保存しない）
     return platform.withLock(() => {
       const key =
-        route.role && typeof req.clientRequestId === 'string' && req.clientRequestId
+        !route.noReplay && route.role && typeof req.clientRequestId === 'string' && req.clientRequestId
           ? `req:${req.clientRequestId}`
           : '';
       if (key) {

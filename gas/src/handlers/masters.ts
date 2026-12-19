@@ -6,14 +6,14 @@ export function getMasters(deps: Deps) {
     .all()
     .sort((a, b) => a.sort - b.sort)
     .map(({ id, name, color }) => ({ id, name, color }));
+  // 無効になった人も、過去のタスクの担当者名を出すために返す（選べるのは active な人だけ）
   const staff = deps.db.staff
     .all()
-    .filter((s) => s.active)
-    .map((s) => ({ id: s.id, name: s.name, departments: s.departments }));
+    .map((s) => ({ id: s.id, name: s.name, departments: s.departments, active: s.active }));
+  // 使わなくなった出荷方法も、過去のタスクの表示のために返す（選べるのは active なものだけ）
   const shippingMethods = deps.db.shippingMethods
     .all()
-    .filter((m) => m.active)
     .sort((a, b) => a.sort - b.sort)
-    .map(({ id, name }) => ({ id, name }));
+    .map(({ id, name, active }) => ({ id, name, active }));
   return { departments, staff, shippingMethods };
 }

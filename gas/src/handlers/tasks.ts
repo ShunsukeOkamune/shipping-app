@@ -1,0 +1,479 @@
+// タスク（受注出荷・自社出荷・作業タスク）の登録・変更・一覧・詳細・工程の変更。
+import type { Deps } from '../core/deps';
+import { AppError, type Task, type TaskItem, type TaskStatus, type TaskType } from '../core/types';
+import {
+  canCancel,
+  INITIAL_STATUS,
+  isClosed,
+  isCompleted,
+  isDateString,
+  isStatus,
+  isTaskType,
+  jstDate,
+  nextStatuses,
+  previousStatus,
+  STATUS_LABELS,
+} from '../core/workflow';
+import type { Actor, AnyContext, AuthContext } from './auth';
+
+/** 受付経路 */
+export const CHANNELS = ['phone', 'fax', 'mail', 'line', 'messenger', 'other'] as const;
+
+const MAX_ITEMS = 50;
+const MAX_LIST = 500;
+
+export interface TaskView extends Task {
+  items: TaskItem[];
+}
+
+// ---------- 入力の確認 ----------
+
+type Input = Record<string, unknown>;
+
+function str(v: unknown, label: string, max: number, required = false): string {
+  if (v === undefined || v === null) v = '';
+  if (typeof v !== 'string') throw new AppError('VALIDATION', `${label}の形式が正しくありません`);
+  const s = v.trim();
+  if (required && !s) throw new AppError('VALIDATION', `${label}を入力してください`);
+  if (s.length > max) throw new AppError('VALIDATION', `${label}は${max}文字以内にしてください`);
+  return s;
+}
+
+function date(v: unknown, label: string, required = false): string {
+  if (v === undefined || v === null || v === '') {
+    if (required) throw new AppError('VALIDATION', `${label}を入れてください`);
+    return '';
+  }
+  if (!isDateString(v)) throw new AppError('VALIDATION', `${label}の日付が正しくありません`);
+  return v;
+}
+
+function num(v: unknown, label: string, opts: { int?: boolean } = {}): number {
+  if (v === undefined || v === null || v === '') return 0;
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new AppError('VALIDATION', `${label}は0以上の数で入れてください`);
+  if (opts.int && !Number.isInteger(n)) throw new AppError('VALIDATION', `${label}は整数で入れてください`);
+  if (n > 1_000_000) throw new AppError('VALIDATION', `${label}が大きすぎます`);
+  return n;
+}
+
+function department(deps: Deps, v: unknown): string {
+  if (typeof v !== 'string' || !deps.db.departments.find((d) => d.id === v)) {
+    throw new AppError('VALIDATION', '部門を選んでください');
+  }
+  return v;
+}
+
+function assignees(deps: Deps, v: unknown, keep: string[] = []): string[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new AppError('VALIDATION', '担当者の指定が正しくありません');
+  const ids = Array.from(new Set(v.filter((x): x is string => typeof x === 'string')));
+  for (const id of ids) {
+    const s = deps.db.staff.find((x) => x.id === id);
+    // 無効になった人は新しくは選べないが、すでに担当になっている分は残してよい
+    if (!s || (!s.active && !keep.includes(id))) {
+      throw new AppError('VALIDATION', '担当者の指定が正しくありません');
+    }
+  }
+  return ids;
+}
+
+function shippingMethod(deps: Deps, v: unknown): string {
+  if (v === undefined || v === null || v === '') return '';
+  if (typeof v !== 'string' || !deps.db.shippingMethods.find((m) => m.id === v)) {
+    throw new AppError('VALIDATION', '出荷方法の指定が正しくありません');
+  }
+  return v;
+}
+
+function channel(v: unknown): string {
+  if (v === undefined || v === null || v === '') return '';
+  if (typeof v !== 'string' || !(CHANNELS as readonly string[]).includes(v)) {
+    throw new AppError('VALIDATION', '受付経路の指定が正しくありません');
+  }
+  return v;
+}
+
+function link(v: unknown): string {
+  const s = str(v, '元資料のリンク', 500);
+  if (s && !/^https:\/\//.test(s)) throw new AppError('VALIDATION', '元資料のリンクは https:// で始まるURLにしてください');
+  return s;
+}
+
+interface ItemInput {
+  itemName: string;
+  quantity: number;
+  unit: string;
+  packageCount: number;
+  spare: number;
+}
+
+function items(v: unknown, type: TaskType): ItemInput[] {
+  if (type === 'work') return [];
+  if (!Array.isArray(v)) throw new AppError('VALIDATION', '品目を入れてください');
+  const list = v
+    .map((raw, i): ItemInput | null => {
+      const r = (raw ?? {}) as Input;
+      const no = `品目${i + 1}行目の`;
+      const itemName = str(r.itemName, `${no}品目名`, 100);
+      const quantity = num(r.quantity, `${no}数量`);
+      const unit = str(r.unit, `${no}単位`, 20);
+      const packageCount = num(r.packageCount, `${no}梱包数`, { int: true });
+      const spare = num(r.spare, `${no}予備`);
+      // 何も入っていない行は無視する
+      if (!itemName && !quantity && !unit && !packageCount && !spare) return null;
+      if (!itemName) throw new AppError('VALIDATION', `${no}品目名を入力してください`);
+      return { itemName, quantity, unit, packageCount, spare };
+    })
+    .filter((x): x is ItemInput => x !== null);
+  if (!list.length) throw new AppError('VALIDATION', '品目を1つ以上入れてください');
+  if (list.length > MAX_ITEMS) throw new AppError('VALIDATION', `品目は${MAX_ITEMS}行までです`);
+  return list;
+}
+
+/** 種別ごとに使う項目だけを取り出す */
+function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = []) {
+  const shipping = type !== 'work';
+  const title = str(p.title, '件名', 100, type !== 'order');
+  const customerName = shipping ? str(p.customerName, type === 'order' ? '取引先' : '送り先の名前', 100, type === 'order') : '';
+  return {
+    title,
+    department: department(deps, p.department),
+    shipDate: date(p.shipDate, type === 'work' ? '予定日' : '出荷予定日', true),
+    customerName,
+    shipTo: shipping ? str(p.shipTo, '送り先', 500) : '',
+    orderDate: type === 'order' ? date(p.orderDate, '受注日') : '',
+    deliveryDate: type === 'order' ? date(p.deliveryDate, '納品日') : '',
+    shippingMethod: shipping ? shippingMethod(deps, p.shippingMethod) : '',
+    channel: type === 'order' ? channel(p.channel) : '',
+    sourceLink: type === 'order' ? link(p.sourceLink) : '',
+    assignees: assignees(deps, p.assignees, keepAssignees),
+    fieldNote: str(p.fieldNote, '現場メモ', 1000),
+  };
+}
+
+// ---------- 共通 ----------
+
+function nextTaskId(deps: Deps): string {
+  let max = 0;
+  for (const t of deps.db.tasks.all()) {
+    const n = Number(/^T(\d+)$/.exec(t.id)?.[1] ?? 0);
+    if (n > max) max = n;
+  }
+  return `T${String(max + 1).padStart(5, '0')}`;
+}
+
+function getTask(deps: Deps, id: unknown): Task {
+  const t = typeof id === 'string' ? deps.db.tasks.find((x) => x.id === id) : undefined;
+  if (!t) throw new AppError('NOT_FOUND', 'タスクが見つかりません。削除されたか、まだ読み込まれていない可能性があります');
+  return t;
+}
+
+function itemsOf(deps: Deps, taskId: string): TaskItem[] {
+  return deps.db.taskItems.all().filter((i) => i.taskId === taskId);
+}
+
+function writeItems(deps: Deps, taskId: string, list: ItemInput[]): TaskItem[] {
+  const old = itemsOf(deps, taskId);
+  if (old.length) deps.db.taskItems.remove((i) => i.taskId === taskId);
+  const rows = list.map((it, i) => ({
+    id: `${taskId}-${i + 1}`,
+    taskId,
+    ...it,
+    // 段階4：freee の明細IDは同じ並びの行に引き継ぐ
+    freeeOrderLineId: old[i]?.freeeOrderLineId ?? '',
+  }));
+  rows.forEach((r) => deps.db.taskItems.insert(r));
+  return rows;
+}
+
+/** 履歴に残す内容。送り先（住所など）は中身を残さず、変わったことだけ記録する */
+function forAudit(t: Partial<Task> & { items?: ItemInput[] }) {
+  const { shipTo, ...rest } = t;
+  return shipTo === undefined ? rest : { ...rest, shipTo: shipTo ? '（入力あり）' : '' };
+}
+
+function audit(deps: Deps, actor: Actor, action: string, taskId: string, before: unknown, after: unknown) {
+  deps.db.auditLog.insert({
+    at: deps.now().toISOString(),
+    who: actor.id,
+    action,
+    taskId,
+    before: before === undefined ? '' : JSON.stringify(before),
+    after: after === undefined ? '' : JSON.stringify(after),
+  });
+}
+
+/** カレンダーなど外への反映。失敗しても操作は成功のまま返す */
+function runHooks(deps: Deps, task: Task, list: TaskItem[]): Task {
+  if (!deps.hooks?.afterChange) return task;
+  try {
+    const r = deps.hooks.afterChange(task, list);
+    if (r && r.calendarEventId !== undefined && r.calendarEventId !== task.calendarEventId) {
+      deps.db.tasks.update(task.id, { calendarEventId: r.calendarEventId });
+      return { ...task, calendarEventId: r.calendarEventId };
+    }
+  } catch (e) {
+    deps.log?.(`外部への反映に失敗しました（${task.id}）: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return task;
+}
+
+function view(task: Task, list: TaskItem[], ctx: AnyContext): TaskView {
+  if (ctx.device) {
+    // 現場モニターには送り先・受付経路・元資料を出さない
+    return { ...task, shipTo: '', channel: '', sourceLink: '', items: list };
+  }
+  return { ...task, items: list };
+}
+
+function conflict(): never {
+  throw new AppError('CONFLICT', 'ほかの人が先に変更しました。画面を読み込み直してからもう一度操作してください');
+}
+
+// ---------- 操作 ----------
+
+export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): TaskView {
+  const p = (payload ?? {}) as Input;
+  if (!isTaskType(p.type)) throw new AppError('VALIDATION', '種別を選んでください');
+  const type = p.type;
+  const f = fields(deps, type, p);
+  const list = items(p.items, type);
+  const now = deps.now().toISOString();
+  const task: Task = {
+    id: nextTaskId(deps),
+    type,
+    status: INITIAL_STATUS[type],
+    startDate: '',
+    freeeOrderId: '',
+    freeeDeliveryId: '',
+    freeeSyncStatus: '',
+    calendarEventId: '',
+    createdBy: ctx.actor.id,
+    createdAt: now,
+    completedBy: '',
+    completedAt: '',
+    updatedAt: now,
+    version: 1,
+    ...f,
+  };
+  deps.db.tasks.insert(task);
+  const rows = writeItems(deps, task.id, list);
+  audit(deps, ctx.actor, 'task.create', task.id, undefined, forAudit({ ...f, type, status: task.status, items: list }));
+  return view(runHooks(deps, task, rows), rows, ctx);
+}
+
+export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): TaskView {
+  const p = (payload ?? {}) as Input;
+  const task = getTask(deps, p.id);
+  if (p.version !== task.version) conflict();
+  if (task.status === 'cancelled') {
+    throw new AppError('VALIDATION', 'キャンセルしたタスクは変更できません。1段戻してから変更してください');
+  }
+  const f = fields(deps, task.type, p, task.assignees);
+  const list = items(p.items, task.type);
+
+  const before: Partial<Task> & { items?: ItemInput[] } = {};
+  const after: Partial<Task> & { items?: ItemInput[] } = {};
+  for (const k of Object.keys(f) as (keyof typeof f)[]) {
+    if (JSON.stringify(task[k]) !== JSON.stringify(f[k])) {
+      (before as Record<string, unknown>)[k] = task[k];
+      (after as Record<string, unknown>)[k] = f[k];
+    }
+  }
+  const oldItems = itemsOf(deps, task.id).map(({ itemName, quantity, unit, packageCount, spare }) => ({
+    itemName,
+    quantity,
+    unit,
+    packageCount,
+    spare,
+  }));
+  const itemsChanged = JSON.stringify(oldItems) !== JSON.stringify(list);
+  if (itemsChanged) {
+    before.items = oldItems;
+    after.items = list;
+  }
+
+  const patch = { ...f, updatedAt: deps.now().toISOString(), version: task.version + 1 };
+  deps.db.tasks.update(task.id, patch);
+  const rows = itemsChanged ? writeItems(deps, task.id, list) : itemsOf(deps, task.id);
+  if (Object.keys(after).length) audit(deps, ctx.actor, 'task.update', task.id, forAudit(before), forAudit(after));
+  return view(runHooks(deps, { ...task, ...patch }, rows), rows, ctx);
+}
+
+/** キャンセルする前の状態を履歴から探す */
+function cancelledFrom(deps: Deps, taskId: string): TaskStatus | null {
+  const entries = deps.db.auditLog.all().filter((e) => e.taskId === taskId && e.action === 'task.transition');
+  for (let i = entries.length - 1; i >= 0; i--) {
+    try {
+      const a = JSON.parse(entries[i].after) as { status?: string };
+      const b = JSON.parse(entries[i].before) as { status?: string };
+      if (a.status === 'cancelled' && isStatus(b.status)) return b.status;
+    } catch {
+      // 読めない行は飛ばす
+    }
+  }
+  return null;
+}
+
+/**
+ * 工程を進める・1段戻す・キャンセルする。
+ * from には画面に表示していた状態を送る。ほかの人が先に変えていたら CONFLICT にする
+ * （モニターとスマホで同時に押したときに、二重に進まないようにするため）。
+ */
+export function transitionTask(deps: Deps, ctx: AnyContext, payload: unknown): TaskView {
+  const p = (payload ?? {}) as Input;
+  const task = getTask(deps, p.id);
+  if (ctx.device && task.department !== ctx.device.department) {
+    throw new AppError('FORBIDDEN', 'このモニターの部門のタスクではありません');
+  }
+  if (p.from !== task.status) {
+    throw new AppError('CONFLICT', `ほかの人が先に「${STATUS_LABELS[task.status]}」にしています。画面を読み込み直しました`);
+  }
+
+  let to: TaskStatus | null = null;
+  if (p.action === 'advance') {
+    const options = nextStatuses(task.type, task.status);
+    to = p.to === undefined ? (options[0] ?? null) : isStatus(p.to) && options.includes(p.to) ? p.to : null;
+    if (!to) throw new AppError('VALIDATION', 'この状態からは進められません');
+  } else if (p.action === 'back') {
+    to = previousStatus(task.type, task.status, {
+      startDate: task.startDate,
+      cancelledFrom: task.status === 'cancelled' ? cancelledFrom(deps, task.id) : null,
+    });
+    if (!to) throw new AppError('VALIDATION', 'これより前には戻せません');
+  } else if (p.action === 'cancel') {
+    if (ctx.device) throw new AppError('FORBIDDEN', 'キャンセルはスマホかPCから行ってください');
+    if (!canCancel(task.type, task.status)) throw new AppError('VALIDATION', 'この状態ではキャンセルできません');
+    to = 'cancelled';
+  } else {
+    throw new AppError('BAD_REQUEST', '操作の指定が正しくありません');
+  }
+
+  const now = deps.now();
+  const patch: Partial<Task> = { status: to, updatedAt: now.toISOString(), version: task.version + 1 };
+  if (isCompleted(to)) {
+    patch.completedBy = ctx.actor.id;
+    patch.completedAt = now.toISOString();
+  } else if (isCompleted(task.status)) {
+    patch.completedBy = '';
+    patch.completedAt = '';
+  }
+  if (task.type === 'work') {
+    if (to === 'doing' && task.status === 'todo') patch.startDate = jstDate(now);
+    if (to === 'todo') patch.startDate = '';
+  }
+  deps.db.tasks.update(task.id, patch);
+  audit(deps, ctx.actor, 'task.transition', task.id, { status: task.status }, { status: to, op: p.action });
+  const next = { ...task, ...patch };
+  const rows = itemsOf(deps, task.id);
+  return view(runHooks(deps, next, rows), rows, ctx);
+}
+
+/** 終わった日（発送済・完了は完了日時、キャンセルは最後に更新した日時）の日本時間の日付 */
+function closedDate(t: Task): string {
+  const at = t.completedAt || t.updatedAt;
+  return at ? jstDate(new Date(at)) : '';
+}
+
+/**
+ * 一覧。scope:
+ * - open：終わっていないもの（出荷予定日順）
+ * - today：予定日が今日のもの（終わったものも含む）と、予定日を過ぎて終わっていないもの・今日終わったもの
+ * - closed：発送済・完了・キャンセル（履歴。終わった日の新しい順）
+ */
+export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
+  const p = (payload ?? {}) as Input;
+  const today = jstDate(deps.now());
+  let scope = p.scope === 'today' || p.scope === 'closed' ? p.scope : 'open';
+  let dept = typeof p.department === 'string' && p.department ? p.department : '';
+  if (ctx.device) {
+    scope = 'today';
+    dept = ctx.device.department;
+  }
+  const types = Array.isArray(p.types) ? p.types.filter(isTaskType) : [];
+  const from = isDateString(p.from) ? p.from : '';
+  const to = isDateString(p.to) ? p.to : '';
+  const q = typeof p.q === 'string' ? p.q.trim().toLowerCase() : '';
+
+  const all = deps.db.tasks.all();
+  const itemMap = new Map<string, TaskItem[]>();
+  for (const it of deps.db.taskItems.all()) {
+    const l = itemMap.get(it.taskId);
+    if (l) l.push(it);
+    else itemMap.set(it.taskId, [it]);
+  }
+
+  let list = all.filter((t) => {
+    if (dept && t.department !== dept) return false;
+    if (types.length && !types.includes(t.type)) return false;
+    if (scope === 'open') return !isClosed(t.status);
+    if (scope === 'today') {
+      if (t.shipDate === today) return true;
+      // 予定日を過ぎたものは、終わっていないか、今日終わったものを出す（遅れて今日発送した分が消えないように）
+      return t.shipDate < today && (!isClosed(t.status) || closedDate(t) === today);
+    }
+    // closed
+    if (!isClosed(t.status)) return false;
+    const d = closedDate(t);
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    if (q) {
+      const names = (itemMap.get(t.id) ?? []).map((i) => i.itemName).join(' ');
+      const hay = `${t.title} ${t.customerName} ${names}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (scope === 'closed') {
+    list.sort((a, b) => (closedDate(b) + b.updatedAt).localeCompare(closedDate(a) + a.updatedAt));
+  } else {
+    list.sort((a, b) => a.shipDate.localeCompare(b.shipDate) || a.createdAt.localeCompare(b.createdAt));
+  }
+  const truncated = list.length > MAX_LIST;
+  if (truncated) list = list.slice(0, MAX_LIST);
+  return {
+    today,
+    truncated,
+    tasks: list.map((t) => view(t, itemMap.get(t.id) ?? [], ctx)),
+  };
+}
+
+/** 詳細。明細と変更履歴（操作した人の名前つき）を返す */
+export function getTaskDetail(deps: Deps, ctx: AuthContext, payload: unknown) {
+  const p = (payload ?? {}) as Input;
+  const task = getTask(deps, p.id);
+  const names = new Map<string, string>();
+  deps.db.staff.all().forEach((s) => names.set(s.id, s.name));
+  deps.db.devices.all().forEach((d) => names.set(d.id, `モニター：${d.name}`));
+  const history = deps.db.auditLog
+    .all()
+    .filter((e) => e.taskId === task.id)
+    .map((e) => ({
+      at: e.at,
+      who: e.who,
+      whoName: names.get(e.who) ?? e.who,
+      action: e.action,
+      before: safeJson(e.before),
+      after: safeJson(e.after),
+    }))
+    .reverse();
+  return {
+    task: view(task, itemsOf(deps, task.id), ctx),
+    history,
+    canBack: !!previousStatus(task.type, task.status, {
+      startDate: task.startDate,
+      cancelledFrom: task.status === 'cancelled' ? cancelledFrom(deps, task.id) : null,
+    }),
+  };
+}
+
+function safeJson(s: string): unknown {
+  if (!s) return null;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}

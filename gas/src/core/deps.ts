@@ -1,6 +1,6 @@
 // 処理が外の世界（スプレッドシート、時計、暗号）に触れるときの窓口。
 // GAS上ではGASの実装を、テストではメモリ上の実装を渡す。
-import type { AuditEntry, Department, Session, ShippingMethod, Staff } from './types';
+import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from './types';
 
 export interface Table<T> {
   all(): T[];
@@ -18,6 +18,18 @@ export interface Db {
   departments: Table<Department>;
   shippingMethods: Table<ShippingMethod>;
   auditLog: Table<AuditEntry>;
+  tasks: Table<Task>;
+  taskItems: Table<TaskItem>;
+  devices: Table<Device>;
+}
+
+/**
+ * タスクが変わったときに外の仕組み（カレンダー、段階3の通知、段階4のfreee）へ知らせる窓口。
+ * 失敗してもアプリの操作は止めない。
+ */
+export interface TaskHooks {
+  /** 作成・変更・状態変更・キャンセルのあと。戻り値があれば calendarEventId を更新する */
+  afterChange?(task: Task, items: TaskItem[]): { calendarEventId?: string } | void;
 }
 
 export interface Crypto {
@@ -36,4 +48,7 @@ export interface Deps {
   now: () => Date;
   /** スクリプトプロパティの PIN_PEPPER */
   pepper: string;
+  hooks?: TaskHooks;
+  /** 管理者向けのログ。顧客の住所・電話番号は渡さないこと */
+  log?: (message: string) => void;
 }

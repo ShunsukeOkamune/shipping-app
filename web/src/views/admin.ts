@@ -2,6 +2,7 @@
 import { ApiError, call, type StaffPublic } from '../api';
 import { deptName, loadMasters, state } from '../state';
 import { busy, confirmDialog, h, mount, ROLE_LABELS, showPinDialog, toast } from '../ui';
+import { devicesSection, methodsSection } from './adminExtra';
 
 function errMsg(e: unknown): string {
   return e instanceof ApiError || e instanceof Error ? e.message : 'エラーが起きました';
@@ -43,6 +44,8 @@ export async function renderAdmin(root: HTMLElement): Promise<void> {
             h('div', { class: 'staff-list' }, inactive.map((s) => staffRow(s, reload))),
           )
         : null,
+      devicesSection(),
+      methodsSection(),
     ),
   );
 }

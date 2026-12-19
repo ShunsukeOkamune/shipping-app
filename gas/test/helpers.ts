@@ -44,6 +44,9 @@ export function makeDeps(start = new Date('2026-12-19T09:00:00+09:00')) {
     departments: new MemTable('id'),
     shippingMethods: new MemTable('id'),
     auditLog: new MemTable('at'),
+    tasks: new MemTable('id'),
+    taskItems: new MemTable('id'),
+    devices: new MemTable('id'),
   } as unknown as Db & { [K in keyof Db]: MemTable<any> };
   INITIAL_DEPARTMENTS.forEach((d) => db.departments.insert(d));
   INITIAL_SHIPPING_METHODS.forEach((m) => db.shippingMethods.insert(m));

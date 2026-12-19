@@ -45,6 +45,76 @@ export interface ShippingMethod {
   active: boolean;
 }
 
+/** 種別：受注出荷・自社出荷・作業タスク */
+export type TaskType = 'order' | 'own' | 'work';
+
+/**
+ * 状態。シートには英字で持ち、画面で日本語にする。
+ * review=要確認 confirmed=受注確定 preparing=準備中 packed=梱包済 shipped=発送済
+ * todo=未着手 doing=作業中 done=完了 cancelled=キャンセル
+ */
+export type TaskStatus =
+  | 'review'
+  | 'confirmed'
+  | 'preparing'
+  | 'packed'
+  | 'shipped'
+  | 'todo'
+  | 'doing'
+  | 'done'
+  | 'cancelled';
+
+export interface Task {
+  id: string;
+  type: TaskType;
+  title: string;
+  department: string;
+  status: TaskStatus;
+  /** 出荷予定日（作業タスクは予定日）。YYYY-MM-DD */
+  shipDate: string;
+  /** 作業タスクを作業中にした日。YYYY-MM-DD */
+  startDate: string;
+  deliveryDate: string;
+  orderDate: string;
+  customerName: string;
+  shipTo: string;
+  shippingMethod: string;
+  assignees: string[];
+  channel: string;
+  sourceLink: string;
+  fieldNote: string;
+  freeeOrderId: string;
+  freeeDeliveryId: string;
+  freeeSyncStatus: string;
+  calendarEventId: string;
+  createdBy: string;
+  createdAt: string;
+  completedBy: string;
+  completedAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface TaskItem {
+  id: string;
+  taskId: string;
+  itemName: string;
+  quantity: number;
+  unit: string;
+  packageCount: number;
+  spare: number;
+  freeeOrderLineId: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  department: string;
+  keyHash: string;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface AuditEntry {
   at: string;
   who: string;

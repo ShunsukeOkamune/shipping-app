@@ -1,6 +1,6 @@
 // GAS 上での Deps / Platform の実装。
 import type { Crypto, Db, Deps } from '../core/deps';
-import type { AuditEntry, Department, Session, ShippingMethod, Staff } from '../core/types';
+import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from '../core/types';
 import type { Platform } from '../router';
 import { SHEETS } from '../schema';
 import { SheetTable } from './sheetTable';
@@ -67,6 +67,9 @@ export function createDb(ss: GoogleAppsScript.Spreadsheet.Spreadsheet): Db {
     departments: new SheetTable<Department>(ss, SHEETS.departments),
     shippingMethods: new SheetTable<ShippingMethod>(ss, SHEETS.shippingMethods),
     auditLog: new SheetTable<AuditEntry>(ss, SHEETS.auditLog),
+    tasks: new SheetTable<Task>(ss, SHEETS.tasks),
+    taskItems: new SheetTable<TaskItem>(ss, SHEETS.taskItems),
+    devices: new SheetTable<Device>(ss, SHEETS.devices),
   };
 }
 
@@ -76,6 +79,7 @@ export function createDeps(): Deps {
     crypto: gasCrypto,
     now: () => new Date(),
     pepper: requireProp(PROP.PIN_PEPPER),
+    log: (m) => console.error(m),
   };
 }
 

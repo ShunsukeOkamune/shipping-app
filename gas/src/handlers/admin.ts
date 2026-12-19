@@ -9,7 +9,7 @@ import { toPublic } from './staffView';
 function audit(deps: Deps, ctx: AuthContext, action: string, before: unknown, after: unknown) {
   deps.db.auditLog.insert({
     at: deps.now().toISOString(),
-    who: ctx.staff.id,
+    who: ctx.actor.id,
     action,
     taskId: '',
     before: before === undefined ? '' : JSON.stringify(before),

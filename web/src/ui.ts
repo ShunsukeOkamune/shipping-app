@@ -29,8 +29,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-export function mount(root: HTMLElement, ...nodes: Node[]): void {
-  root.replaceChildren(...nodes);
+export function mount(root: HTMLElement, ...nodes: (Node | null | undefined | false)[]): void {
+  root.replaceChildren(...nodes.filter((n): n is Node => !!n));
 }
 
 let toastTimer = 0;
