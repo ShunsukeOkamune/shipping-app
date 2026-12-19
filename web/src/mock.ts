@@ -1,4 +1,4 @@
-// 手元で画面を試すための仮のAPI（VITE_API_URL=mock のときだけ読み込まれる。本番には入らない）。
+﻿// 手元で画面を試すための仮のAPI（VITE_API_URL=mock のときだけ読み込まれる。本番には入らない）。
 // 本物の GAS と同じ処理（gas/src/router.ts）を、ブラウザの中のデータで動かす。
 // データはこのブラウザの localStorage に保存される。
 import type { Crypto, Db, Table } from '../../gas/src/core/deps';
@@ -8,7 +8,7 @@ import { jstDate } from '../../gas/src/core/workflow';
 import { handle, type Platform } from '../../gas/src/router';
 import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS } from '../../gas/src/schema';
 
-const KEY = 'shipping.mock.v2';
+const KEY = 'shipping.mock.v3';
 const PEPPER = 'mock-pepper';
 
 class MemTable<T extends object> implements Table<T> {
@@ -24,6 +24,9 @@ class MemTable<T extends object> implements Table<T> {
   }
   insert(row: T) {
     this.rows.push({ ...row });
+  }
+  insertMany(rows: T[]) {
+    rows.forEach((r) => this.insert(r));
   }
   update(keyValue: string, patch: Partial<T>) {
     const i = this.rows.findIndex((r) => String(r[this.key]) === keyValue);
@@ -101,7 +104,7 @@ function seed(): Store {
     deliveryDate: '',
     orderDate: '',
     customerName: '',
-    shipTo: '',
+    shipToName: '',
     shippingMethod: '',
     assignees: [],
     channel: '',
@@ -119,12 +122,13 @@ function seed(): Store {
     version: 1,
     ...t,
   });
-  const item = (taskId: string, n: number, itemName: string, quantity: number, unit: string, packageCount = 0): TaskItem => ({
+  const item = (taskId: string, n: number, itemName: string, packSize: number, unit: string, quantity: number, packageCount = 0): TaskItem => ({
     id: `${taskId}-${n}`,
     taskId,
     itemName,
-    quantity,
+    packSize,
     unit,
+    quantity,
     packageCount,
     spare: 0,
     freeeOrderLineId: '',
@@ -140,22 +144,22 @@ function seed(): Store {
     shippingMethods: INITIAL_SHIPPING_METHODS.map((m) => ({ ...m })),
     auditLog: [],
     tasks: [
-      task({ id: 'T00001', type: 'order', status: 'preparing', department: 'kaju', shipDate: day(-1), customerName: '高知青果', shippingMethod: 'yamato', assignees: ['S002'], channel: 'fax', fieldNote: '箱は2L' }),
-      task({ id: 'T00002', type: 'order', status: 'confirmed', department: 'kaju', shipDate: day(0), customerName: '山田商店', shipTo: '（試験用の住所）', shippingMethod: 'yamato', assignees: ['S002'], channel: 'phone' }),
-      task({ id: 'T00003', type: 'order', status: 'packed', department: 'kaju', shipDate: day(0), customerName: 'みどり直売所', shippingMethod: 'pickup' }),
-      task({ id: 'T00004', type: 'own', status: 'preparing', department: 'ryokka', shipDate: day(0), title: 'サンプル送付', customerName: '△△造園', shippingMethod: 'sagawa', assignees: ['S003'] }),
+      task({ id: 'T00001', type: 'order', status: 'doing', department: 'kaju', shipDate: day(-1), customerName: '高知青果', shipToName: '高知青果 本店', shippingMethod: 'yamato', assignees: ['S002'], channel: 'fax', fieldNote: '箱は2L' }),
+      task({ id: 'T00002', type: 'order', status: 'todo', department: 'kaju', shipDate: day(0), customerName: '山田商店', shipToName: '山田商店 安芸店', shippingMethod: 'yamato', assignees: ['S002'], channel: 'phone' }),
+      task({ id: 'T00003', type: 'order', status: 'done', department: 'kaju', shipDate: day(0), customerName: 'みどり直売所', shippingMethod: 'pickup' }),
+      task({ id: 'T00004', type: 'own', status: 'todo', department: 'ryokka', shipDate: day(0), title: 'サンプル送付', shipToName: '△△造園', shippingMethod: 'sagawa', assignees: ['S003'] }),
       task({ id: 'T00005', type: 'work', status: 'todo', department: 'sanrin', shipDate: day(0), title: '苗木の植え付け準備', assignees: ['S003'] }),
-      task({ id: 'T00006', type: 'order', status: 'confirmed', department: 'sanrin', shipDate: day(3), customerName: '森林組合', shippingMethod: 'sagawa', assignees: ['S003'] }),
+      task({ id: 'T00006', type: 'order', status: 'todo', department: 'sanrin', shipDate: day(3), customerName: '森林組合', shippingMethod: 'sagawa', assignees: ['S003'] }),
       task({ id: 'T00007', type: 'order', status: 'shipped', department: 'kaju', shipDate: day(-2), customerName: '道の駅', shippingMethod: 'yamato', completedBy: 'S002', completedAt: new Date(now.getTime() - 2 * 86_400_000).toISOString() }),
     ],
     taskItems: [
-      item('T00001', 1, 'ゆず', 20, 'kg', 2),
-      item('T00002', 1, 'ゆず', 10, 'kg', 1),
-      item('T00002', 2, 'ゆず果汁', 6, '本', 1),
-      item('T00003', 1, '文旦', 5, '箱', 5),
-      item('T00004', 1, 'ヤマモモ苗', 3, '本', 1),
-      item('T00006', 1, 'ヒノキ苗', 200, '本', 4),
-      item('T00007', 1, 'ゆず', 15, 'kg', 2),
+      item('T00001', 1, 'ゆず', 10, 'kg', 2, 2),
+      item('T00002', 1, 'ミカン', 5, 'kg', 10, 5),
+      item('T00002', 2, 'ゆず果汁', 0.5, 'L', 6),
+      item('T00003', 1, '文旦', 10, 'kg', 5, 5),
+      item('T00004', 1, 'ヤマモモ苗', 0, '本', 3, 1),
+      item('T00006', 1, 'ヒノキ苗', 0, '本', 200, 4),
+      item('T00007', 1, 'ゆず', 10, 'kg', 3, 3),
     ],
     devices: [],
   };

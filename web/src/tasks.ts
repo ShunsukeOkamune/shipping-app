@@ -1,10 +1,11 @@
-// タスクの表示とAPI呼び出しの共通部分。種別・状態の名前と工程のルールは GAS 側と同じものを使う。
+﻿// タスクの表示とAPI呼び出しの共通部分。種別・状態の名前と工程のルールは GAS 側と同じものを使う。
 import type { TaskItem, TaskStatus, TaskType } from '../../gas/src/core/types';
 import {
   canCancel,
   FLOWS,
   isClosed,
   nextStatuses,
+  selectableStatuses,
   STATUS_LABELS,
   TYPE_LABELS,
 } from '../../gas/src/core/workflow';
@@ -12,7 +13,7 @@ import { ApiError, call } from './api';
 import { deptName, state } from './state';
 import { confirmDialog, h, toast } from './ui';
 
-export { canCancel, FLOWS, isClosed, nextStatuses, STATUS_LABELS, TYPE_LABELS };
+export { canCancel, FLOWS, isClosed, nextStatuses, selectableStatuses, STATUS_LABELS, TYPE_LABELS };
 export type { TaskItem, TaskStatus, TaskType };
 
 export interface TaskView {
@@ -26,7 +27,7 @@ export interface TaskView {
   deliveryDate: string;
   orderDate: string;
   customerName: string;
-  shipTo: string;
+  shipToName: string;
   shippingMethod: string;
   assignees: string[];
   channel: string;
@@ -92,11 +93,11 @@ export function taskHeading(t: TaskView): string {
   return t.title || t.customerName || '（件名なし）';
 }
 
-/** ゆず 10kg（梱包2・予備1） */
+/** 入り量あり：ミカン 5kg×10（5梱包）／なし：苗木 10本（予備1） */
 export function itemText(i: TaskItem): string {
-  const qty = i.quantity ? `${i.quantity}${i.unit}` : i.unit;
-  const extra = [i.packageCount ? `梱包${i.packageCount}` : '', i.spare ? `予備${i.spare}` : ''].filter(Boolean).join('・');
-  return `${i.itemName}${qty ? ` ${qty}` : ''}${extra ? `（${extra}）` : ''}`;
+  const amount = i.packSize ? `${i.packSize}${i.unit}×${i.quantity}` : i.quantity ? `${i.quantity}${i.unit}` : i.unit;
+  const extra = [i.packageCount ? `${i.packageCount}梱包` : '', i.spare ? `予備${i.spare}` : ''].filter(Boolean).join('・');
+  return `${i.itemName}${amount ? ` ${amount}` : ''}${extra ? `（${extra}）` : ''}`;
 }
 
 /** ボタンの文言：「梱包済にする」など */
@@ -147,7 +148,7 @@ export function mineToggle(onChange: () => void): HTMLElement {
 
 // ---------- 工程の変更 ----------
 
-export type TransitionAction = 'advance' | 'back' | 'cancel';
+export type TransitionAction = 'set' | 'advance' | 'back' | 'cancel';
 
 export async function transition(
   t: TaskView,
@@ -163,34 +164,84 @@ export async function transition(
 }
 
 /**
- * 進めるボタン。押すとすぐ進め、数秒間「元に戻す」を出す（押し間違いに備える）。
- * onChanged は一覧の読み直しなどに使う。
+ * onChanged には変更後のタスクを渡す（失敗したときは何も渡さないので、読み直す）。
  */
-export function advanceButtons(t: TaskView, onChanged: () => void, opts: { big?: boolean } = {}): HTMLElement | null {
-  const options = nextStatuses(t.type, t.status);
+export type OnChanged = (updated?: TaskView) => void;
+
+// ---------- 状態の横並びボタン ----------
+// 押した瞬間に画面を変え、保存は裏で行う（GAS の応答に2〜3秒かかるため待たせない）。
+// 保存に失敗したら元の表示に戻してお知らせする。
+// 同じタスクを続けて押したときは、押した順に1つずつ保存する。
+
+/** 保存中の状態（自動更新で古い表示に戻らないように、一覧の表示に重ねる） */
+const pending = new Map<string, TaskStatus>();
+const queues = new Map<string, Promise<void>>();
+
+/** 保存中の状態を重ねた一覧 */
+export function applyPending(list: TaskView[]): TaskView[] {
+  return list.map((t) => {
+    const s = pending.get(t.id);
+    return s ? { ...t, status: s } : t;
+  });
+}
+
+export function setStatus(t: TaskView, to: TaskStatus, onChanged: OnChanged, opts: { undo?: boolean } = {}): void {
+  const from = t.status;
+  if (from === to) return;
+  pending.set(t.id, to);
+  onChanged({ ...t, status: to });
+  if (opts.undo !== false) {
+    toastUndo(`${taskHeading(t)}：${STATUS_LABELS[to]}にしました`, () =>
+      setStatus({ ...t, status: to }, from, onChanged, { undo: false }),
+    );
+  } else {
+    toast(`${STATUS_LABELS[to]}に戻しました`);
+  }
+  const prev = queues.get(t.id) ?? Promise.resolve();
+  const job = prev.then(async () => {
+    try {
+      const r = await call<TaskView>('tasks.transition', { id: t.id, action: 'set', to, from }, { write: true });
+      // あとから別の状態を押していなければ、保存された内容で表示し直す
+      if (pending.get(t.id) === to) {
+        pending.delete(t.id);
+        onChanged(r);
+      }
+    } catch (e) {
+      pending.delete(t.id);
+      document.getElementById('undo-bar')?.remove();
+      toast(e instanceof ApiError ? e.message : '保存できませんでした。もう一度押してください', 'error');
+      onChanged(); // 最新を読み直す
+    }
+  });
+  queues.set(t.id, job);
+  void job.finally(() => {
+    if (queues.get(t.id) === job) queues.delete(t.id);
+  });
+}
+
+/** 状態を横並びのボタンで選ぶ。今の状態が色付きになる */
+export function statusBar(t: TaskView, onChanged: OnChanged, opts: { big?: boolean; confirm?: boolean } = {}): HTMLElement | null {
+  const options = selectableStatuses(t);
   if (!options.length) return null;
   return h(
     'div',
-    { class: 'advance' },
-    options.map((to, i) =>
+    { class: `status-bar${opts.big ? ' big' : ''}`, role: 'group', 'aria-label': '状態を選ぶ' },
+    options.map((s) =>
       h(
         'button',
         {
           type: 'button',
-          class: `btn ${i === 0 ? 'primary' : ''} ${opts.big ? 'big' : ''} st-btn-${to}`,
+          class: `seg st-${s}${s === t.status ? ' active' : ''}`,
+          'aria-pressed': s === t.status ? 'true' : 'false',
           onclick: async (ev: Event) => {
             ev.stopPropagation();
-            const btn = ev.currentTarget as HTMLButtonElement;
-            btn.disabled = true;
-            const r = await transition(t, 'advance', to);
-            btn.disabled = false;
-            if (r) {
-              toastUndo(`${taskHeading(t)}：${STATUS_LABELS[to]}にしました`, r, onChanged);
-            }
-            onChanged();
+            if (s === t.status) return;
+            // 現場モニターは離れた所から押すので、確認してから変える
+            if (opts.confirm && !(await confirmDialog(`「${taskHeading(t)}」を\n「${STATUS_LABELS[s]}」にしますか？`, `${STATUS_LABELS[s]}にする`))) return;
+            setStatus(t, s, onChanged);
           },
         },
-        advanceLabel(to),
+        STATUS_LABELS[s],
       ),
     ),
   );
@@ -198,7 +249,7 @@ export function advanceButtons(t: TaskView, onChanged: () => void, opts: { big?:
 
 let undoTimer = 0;
 /** 「元に戻す」付きのお知らせ */
-export function toastUndo(message: string, changed: TaskView, onChanged: () => void): void {
+export function toastUndo(message: string, undo: () => void): void {
   document.getElementById('undo-bar')?.remove();
   const bar = h(
     'div',
@@ -208,11 +259,9 @@ export function toastUndo(message: string, changed: TaskView, onChanged: () => v
       'button',
       {
         class: 'btn small',
-        onclick: async () => {
+        onclick: () => {
           bar.remove();
-          const r = await transition(changed, 'back');
-          if (r) toast(`${STATUS_LABELS[r.status]}に戻しました`);
-          onChanged();
+          undo();
         },
       },
       '元に戻す',
@@ -236,16 +285,17 @@ export async function cancelTask(t: TaskView): Promise<TaskView | null> {
 
 // ---------- 一覧の1件 ----------
 
-export function taskCard(t: TaskView, today: string, onChanged: () => void): HTMLElement {
-  const late = !isClosed(t.status) && t.shipDate < today;
+export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTMLElement {
+  const late = !isClosed(t) && t.shipDate < today;
   const meta = [
+    t.shipToName ? `送り先：${t.shipToName}` : '',
     t.shippingMethod ? methodName(t.shippingMethod) : '',
     t.assignees.length ? `担当：${t.assignees.map(staffName).join('・')}` : '',
   ].filter(Boolean);
   return h(
     'article',
     {
-      class: `task-card${isClosed(t.status) ? ' is-closed' : ''}${late ? ' is-late' : ''}`,
+      class: `task-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}`,
       style: `--dept:${deptColor(t.department)}`,
       onclick: () => {
         location.hash = `#/task/${t.id}`;
@@ -267,8 +317,13 @@ export function taskCard(t: TaskView, today: string, onChanged: () => void): HTM
     t.items.length ? h('ul', { class: 'task-items' }, t.items.map((i) => h('li', {}, itemText(i)))) : null,
     meta.length ? h('p', { class: 'task-meta' }, meta.join('　')) : null,
     t.fieldNote ? h('p', { class: 'task-note' }, t.fieldNote) : null,
-    advanceButtons(t, onChanged),
+    statusBar(t, onChanged),
   );
+}
+
+/** 一覧の中の1件を、変更後の内容に差し替える */
+export function replaceTask(list: TaskView[], updated: TaskView): TaskView[] {
+  return list.map((t) => (t.id === updated.id ? updated : t));
 }
 
 /** 画面が見えている間だけ、一定間隔で読み直す。戻り値で止める */

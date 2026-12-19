@@ -11,7 +11,9 @@ import {
   isTaskType,
   jstDate,
   nextStatuses,
+  normalizeStatus,
   previousStatus,
+  selectableStatuses,
   STATUS_LABELS,
 } from '../core/workflow';
 import type { Actor, AnyContext, AuthContext } from './auth';
@@ -102,28 +104,41 @@ function link(v: unknown): string {
 
 interface ItemInput {
   itemName: string;
-  quantity: number;
+  packSize: number;
   unit: string;
+  quantity: number;
   packageCount: number;
   spare: number;
 }
 
-function items(v: unknown, type: TaskType): ItemInput[] {
+/** 入り量が必須の部門（果樹は「ミカン 5kg×10」のように箱単位で出す） */
+export const PACK_SIZE_REQUIRED_DEPTS = ['kaju'];
+
+/**
+ * 品目の行。品名・単位・数量は必須、入り量は果樹のみ必須、梱包数・予備は任意。
+ * 例：ミカン 入り量5 単位kg 数量10 梱包数5 →「ミカン 5kg×10（5梱包）」
+ */
+function items(v: unknown, type: TaskType, dept: string): ItemInput[] {
   if (type === 'work') return [];
   if (!Array.isArray(v)) throw new AppError('VALIDATION', '品目を入れてください');
+  const needPack = PACK_SIZE_REQUIRED_DEPTS.includes(dept);
   const list = v
     .map((raw, i): ItemInput | null => {
       const r = (raw ?? {}) as Input;
       const no = `品目${i + 1}行目の`;
-      const itemName = str(r.itemName, `${no}品目名`, 100);
-      const quantity = num(r.quantity, `${no}数量`);
+      const itemName = str(r.itemName, `${no}品名`, 100);
+      const packSize = num(r.packSize, `${no}入り量`);
       const unit = str(r.unit, `${no}単位`, 20);
+      const quantity = num(r.quantity, `${no}数量`);
       const packageCount = num(r.packageCount, `${no}梱包数`, { int: true });
       const spare = num(r.spare, `${no}予備`);
       // 何も入っていない行は無視する
-      if (!itemName && !quantity && !unit && !packageCount && !spare) return null;
-      if (!itemName) throw new AppError('VALIDATION', `${no}品目名を入力してください`);
-      return { itemName, quantity, unit, packageCount, spare };
+      if (!itemName && !packSize && !quantity && !unit && !packageCount && !spare) return null;
+      if (!itemName) throw new AppError('VALIDATION', `${no}品名を入力してください`);
+      if (needPack && !packSize) throw new AppError('VALIDATION', `${no}入り量を入れてください（例：5kg箱なら 5）`);
+      if (!unit) throw new AppError('VALIDATION', `${no}単位を入れてください（例：kg、本）`);
+      if (!quantity) throw new AppError('VALIDATION', `${no}数量を入れてください`);
+      return { itemName, packSize, unit, quantity, packageCount, spare };
     })
     .filter((x): x is ItemInput => x !== null);
   if (!list.length) throw new AppError('VALIDATION', '品目を1つ以上入れてください');
@@ -135,13 +150,12 @@ function items(v: unknown, type: TaskType): ItemInput[] {
 function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = []) {
   const shipping = type !== 'work';
   const title = str(p.title, '件名', 100, type !== 'order');
-  const customerName = shipping ? str(p.customerName, type === 'order' ? '取引先' : '送り先の名前', 100, type === 'order') : '';
   return {
     title,
     department: department(deps, p.department),
     shipDate: date(p.shipDate, type === 'work' ? '予定日' : '出荷予定日', true),
-    customerName,
-    shipTo: shipping ? str(p.shipTo, '送り先', 500) : '',
+    customerName: type === 'order' ? str(p.customerName, '取引先', 100, true) : '',
+    shipToName: shipping ? str(p.shipToName, '送り先名', 100) : '',
     orderDate: type === 'order' ? date(p.orderDate, '受注日') : '',
     deliveryDate: type === 'order' ? date(p.deliveryDate, '納品日') : '',
     shippingMethod: shipping ? shippingMethod(deps, p.shippingMethod) : '',
@@ -163,10 +177,16 @@ function nextTaskId(deps: Deps): string {
   return `T${String(max + 1).padStart(5, '0')}`;
 }
 
+/** 以前の状態名で保存された行も、今の状態名で扱う */
+function norm(t: Task): Task {
+  const status = normalizeStatus(t.status);
+  return status === t.status ? t : { ...t, status };
+}
+
 function getTask(deps: Deps, id: unknown): Task {
   const t = typeof id === 'string' ? deps.db.tasks.find((x) => x.id === id) : undefined;
   if (!t) throw new AppError('NOT_FOUND', 'タスクが見つかりません。削除されたか、まだ読み込まれていない可能性があります');
-  return t;
+  return norm(t);
 }
 
 function itemsOf(deps: Deps, taskId: string): TaskItem[] {
@@ -183,14 +203,14 @@ function writeItems(deps: Deps, taskId: string, list: ItemInput[]): TaskItem[] {
     // 段階4：freee の明細IDは同じ並びの行に引き継ぐ
     freeeOrderLineId: old[i]?.freeeOrderLineId ?? '',
   }));
-  rows.forEach((r) => deps.db.taskItems.insert(r));
+  // まとめて書き込む（1行ずつ書くより速い）
+  deps.db.taskItems.insertMany(rows);
   return rows;
 }
 
-/** 履歴に残す内容。送り先（住所など）は中身を残さず、変わったことだけ記録する */
+/** 履歴に残す内容（住所・電話はそもそも持たないので、そのまま残す） */
 function forAudit(t: Partial<Task> & { items?: ItemInput[] }) {
-  const { shipTo, ...rest } = t;
-  return shipTo === undefined ? rest : { ...rest, shipTo: shipTo ? '（入力あり）' : '' };
+  return t;
 }
 
 function audit(deps: Deps, actor: Actor, action: string, taskId: string, before: unknown, after: unknown) {
@@ -221,8 +241,8 @@ function runHooks(deps: Deps, task: Task, list: TaskItem[]): Task {
 
 function view(task: Task, list: TaskItem[], ctx: AnyContext): TaskView {
   if (ctx.device) {
-    // 現場モニターには送り先・受付経路・元資料を出さない
-    return { ...task, shipTo: '', channel: '', sourceLink: '', items: list };
+    // 現場モニターには受付経路・元資料を出さない（取引先と送り先名は出す）
+    return { ...task, channel: '', sourceLink: '', items: list };
   }
   return { ...task, items: list };
 }
@@ -238,7 +258,7 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   if (!isTaskType(p.type)) throw new AppError('VALIDATION', '種別を選んでください');
   const type = p.type;
   const f = fields(deps, type, p);
-  const list = items(p.items, type);
+  const list = items(p.items, type, f.department);
   const now = deps.now().toISOString();
   const task: Task = {
     id: nextTaskId(deps),
@@ -271,7 +291,7 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
     throw new AppError('VALIDATION', 'キャンセルしたタスクは変更できません。1段戻してから変更してください');
   }
   const f = fields(deps, task.type, p, task.assignees);
-  const list = items(p.items, task.type);
+  const list = items(p.items, task.type, f.department);
 
   const before: Partial<Task> & { items?: ItemInput[] } = {};
   const after: Partial<Task> & { items?: ItemInput[] } = {};
@@ -281,10 +301,11 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
       (after as Record<string, unknown>)[k] = f[k];
     }
   }
-  const oldItems = itemsOf(deps, task.id).map(({ itemName, quantity, unit, packageCount, spare }) => ({
+  const oldItems = itemsOf(deps, task.id).map(({ itemName, packSize, unit, quantity, packageCount, spare }) => ({
     itemName,
-    quantity,
+    packSize: packSize || 0,
     unit,
+    quantity,
     packageCount,
     spare,
   }));
@@ -308,7 +329,8 @@ function cancelledFrom(deps: Deps, taskId: string): TaskStatus | null {
     try {
       const a = JSON.parse(entries[i].after) as { status?: string };
       const b = JSON.parse(entries[i].before) as { status?: string };
-      if (a.status === 'cancelled' && isStatus(b.status)) return b.status;
+      const prev = b.status ? normalizeStatus(b.status) : '';
+      if (a.status === 'cancelled' && isStatus(prev)) return prev;
     } catch {
       // 読めない行は飛ばす
     }
@@ -317,7 +339,11 @@ function cancelledFrom(deps: Deps, taskId: string): TaskStatus | null {
 }
 
 /**
- * 工程を進める・1段戻す・キャンセルする。
+ * 状態を変える。action:
+ * - set：工程の中の好きな状態にする（to で指定。スマホの横並びボタン）
+ * - advance：次の状態に進める（現場モニター）
+ * - back：1段戻す（キャンセルからは、キャンセル前の状態に戻す）
+ * - cancel：キャンセルにする
  * from には画面に表示していた状態を送る。ほかの人が先に変えていたら CONFLICT にする
  * （モニターとスマホで同時に押したときに、二重に進まないようにするため）。
  */
@@ -327,24 +353,29 @@ export function transitionTask(deps: Deps, ctx: AnyContext, payload: unknown): T
   if (ctx.device && task.department !== ctx.device.department) {
     throw new AppError('FORBIDDEN', 'このモニターの部門のタスクではありません');
   }
-  if (p.from !== task.status) {
+  if (typeof p.from !== 'string' || normalizeStatus(p.from) !== task.status) {
     throw new AppError('CONFLICT', `ほかの人が先に「${STATUS_LABELS[task.status]}」にしています。画面を読み込み直しました`);
   }
 
   let to: TaskStatus | null = null;
-  if (p.action === 'advance') {
+  if (p.action === 'set') {
+    if (!isStatus(p.to) || !selectableStatuses(task).includes(p.to)) {
+      throw new AppError('VALIDATION', task.status === 'cancelled' ? 'キャンセル中です。先に「1段戻す」で戻してください' : 'その状態にはできません');
+    }
+    if (p.to === task.status) return view(task, itemsOf(deps, task.id), ctx);
+    to = p.to;
+  } else if (p.action === 'advance') {
     const options = nextStatuses(task.type, task.status);
     to = p.to === undefined ? (options[0] ?? null) : isStatus(p.to) && options.includes(p.to) ? p.to : null;
     if (!to) throw new AppError('VALIDATION', 'この状態からは進められません');
   } else if (p.action === 'back') {
-    to = previousStatus(task.type, task.status, {
-      startDate: task.startDate,
+    to = previousStatus(task, {
       cancelledFrom: task.status === 'cancelled' ? cancelledFrom(deps, task.id) : null,
     });
     if (!to) throw new AppError('VALIDATION', 'これより前には戻せません');
   } else if (p.action === 'cancel') {
     if (ctx.device) throw new AppError('FORBIDDEN', 'キャンセルはスマホかPCから行ってください');
-    if (!canCancel(task.type, task.status)) throw new AppError('VALIDATION', 'この状態ではキャンセルできません');
+    if (!canCancel(task)) throw new AppError('VALIDATION', 'この状態ではキャンセルできません');
     to = 'cancelled';
   } else {
     throw new AppError('BAD_REQUEST', '操作の指定が正しくありません');
@@ -352,17 +383,16 @@ export function transitionTask(deps: Deps, ctx: AnyContext, payload: unknown): T
 
   const now = deps.now();
   const patch: Partial<Task> = { status: to, updatedAt: now.toISOString(), version: task.version + 1 };
-  if (isCompleted(to)) {
+  if (isCompleted({ type: task.type, status: to })) {
     patch.completedBy = ctx.actor.id;
     patch.completedAt = now.toISOString();
-  } else if (isCompleted(task.status)) {
+  } else if (task.completedAt) {
     patch.completedBy = '';
     patch.completedAt = '';
   }
-  if (task.type === 'work') {
-    if (to === 'doing' && task.status === 'todo') patch.startDate = jstDate(now);
-    if (to === 'todo') patch.startDate = '';
-  }
+  // 作業を始めた日（カレンダーで作業中の期間を出すため）
+  if (to === 'doing' && !task.startDate) patch.startDate = jstDate(now);
+  if (to === 'todo') patch.startDate = '';
   deps.db.tasks.update(task.id, patch);
   audit(deps, ctx.actor, 'task.transition', task.id, { status: task.status }, { status: to, op: p.action });
   const next = { ...task, ...patch };
@@ -396,7 +426,7 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   const to = isDateString(p.to) ? p.to : '';
   const q = typeof p.q === 'string' ? p.q.trim().toLowerCase() : '';
 
-  const all = deps.db.tasks.all();
+  const all = deps.db.tasks.all().map(norm);
   const itemMap = new Map<string, TaskItem[]>();
   for (const it of deps.db.taskItems.all()) {
     const l = itemMap.get(it.taskId);
@@ -407,20 +437,20 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   let list = all.filter((t) => {
     if (dept && t.department !== dept) return false;
     if (types.length && !types.includes(t.type)) return false;
-    if (scope === 'open') return !isClosed(t.status);
+    if (scope === 'open') return !isClosed(t);
     if (scope === 'today') {
       if (t.shipDate === today) return true;
       // 予定日を過ぎたものは、終わっていないか、今日終わったものを出す（遅れて今日発送した分が消えないように）
-      return t.shipDate < today && (!isClosed(t.status) || closedDate(t) === today);
+      return t.shipDate < today && (!isClosed(t) || closedDate(t) === today);
     }
     // closed
-    if (!isClosed(t.status)) return false;
+    if (!isClosed(t)) return false;
     const d = closedDate(t);
     if (from && d < from) return false;
     if (to && d > to) return false;
     if (q) {
       const names = (itemMap.get(t.id) ?? []).map((i) => i.itemName).join(' ');
-      const hay = `${t.title} ${t.customerName} ${names}`.toLowerCase();
+      const hay = `${t.title} ${t.customerName} ${t.shipToName} ${names}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -462,8 +492,7 @@ export function getTaskDetail(deps: Deps, ctx: AuthContext, payload: unknown) {
   return {
     task: view(task, itemsOf(deps, task.id), ctx),
     history,
-    canBack: !!previousStatus(task.type, task.status, {
-      startDate: task.startDate,
+    canBack: !!previousStatus(task, {
       cancelledFrom: task.status === 'cancelled' ? cancelledFrom(deps, task.id) : null,
     }),
   };

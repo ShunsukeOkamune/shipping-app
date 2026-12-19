@@ -1,8 +1,10 @@
-// 詳細：全項目、明細、工程の変更（進める・1段戻す・キャンセル）、変更履歴。
+﻿// 詳細：全項目、明細、状態の変更（横並びボタン・1段戻す・キャンセル）、変更履歴。
+// 前回開いたときの内容をすぐ表示し、裏で最新に読み直す。
+import { normalizeStatus } from '../../../gas/src/core/workflow';
 import { call } from '../api';
+import { getCached, setCached } from '../cache';
 import { deptName } from '../state';
 import {
-  advanceButtons,
   canCancel,
   cancelTask,
   CHANNEL_LABELS,
@@ -13,6 +15,7 @@ import {
   methodName,
   staffName,
   STATUS_LABELS,
+  statusBar,
   statusPill,
   taskHeading,
   transition,
@@ -29,18 +32,23 @@ interface HistoryEntry {
   after: Record<string, unknown> | null;
 }
 
-interface Detail {
+export interface Detail {
   task: TaskView;
   history: HistoryEntry[];
   canBack: boolean;
+}
+
+/** 詳細を端末に覚えておく（登録直後や一覧から開いたとき、すぐ出すため） */
+export function cacheDetail(d: Detail): void {
+  setCached(`detail.${d.task.id}`, d);
 }
 
 const FIELD_LABELS: Record<string, string> = {
   title: '件名',
   department: '部門',
   shipDate: '予定日',
-  customerName: '取引先・送り先の名前',
-  shipTo: '送り先',
+  customerName: '取引先',
+  shipToName: '送り先名',
   orderDate: '受注日',
   deliveryDate: '納品日',
   shippingMethod: '出荷方法',
@@ -62,19 +70,21 @@ function fieldValue(k: string, v: unknown): string {
   return String(v);
 }
 
+function statusLabel(v: unknown): string {
+  return typeof v === 'string' ? (STATUS_LABELS[normalizeStatus(v)] ?? v) : '';
+}
+
 function historyText(e: HistoryEntry): string {
   const a = e.after ?? {};
   const b = e.before ?? {};
   if (e.action === 'task.create') return '登録';
   if (e.action === 'task.transition') {
     const op = a.op === 'back' ? '（1段戻す）' : a.op === 'cancel' ? '（キャンセル）' : '';
-    const from = STATUS_LABELS[b.status as keyof typeof STATUS_LABELS] ?? b.status;
-    const to = STATUS_LABELS[a.status as keyof typeof STATUS_LABELS] ?? a.status;
-    return `${from} → ${to}${op}`;
+    return `${statusLabel(b.status)} → ${statusLabel(a.status)}${op}`;
   }
   if (e.action === 'task.update') {
     return Object.keys(a)
-      .map((k) => (k === 'items' || k === 'shipTo' || k === 'fieldNote' ? `${FIELD_LABELS[k] ?? k}を変更` : `${FIELD_LABELS[k] ?? k}：${fieldValue(k, b[k])} → ${fieldValue(k, a[k])}`))
+      .map((k) => (k === 'items' || k === 'fieldNote' || k === 'shipTo' ? `${FIELD_LABELS[k] ?? '送り先'}を変更` : `${FIELD_LABELS[k] ?? k}：${fieldValue(k, b[k])} → ${fieldValue(k, a[k])}`))
       .join('、');
   }
   return e.action;
@@ -86,98 +96,123 @@ function row(label: string, value: string | Node | null | undefined): HTMLElemen
 }
 
 export function renderDetail(main: HTMLElement, id: string): void {
-  mount(main, h('p', { class: 'center muted' }, '読み込み中…'));
-  const reload = () => renderDetail(main, id);
+  let current = getCached<Detail>(`detail.${id}`);
+  let refreshTimer = 0;
+  if (current) draw(current, true);
+  else mount(main, h('p', { class: 'center muted' }, '読み込み中…'));
 
-  call<Detail>('tasks.get', { id })
-    .then(({ task: t, history: entries, canBack }) => {
-      const backBtn = canBack
-        ? h(
-            'button',
-            {
-              class: 'btn',
-              onclick: async () => {
-                const ok = await confirmDialog(`「${STATUS_LABELS[t.status]}」から1段戻しますか？`, '1段戻す');
-                if (!ok) return;
-                const r = await transition(t, 'back');
-                if (r) toast(`${STATUS_LABELS[r.status]}に戻しました`);
-                reload();
-              },
-            },
-            '1段戻す',
-          )
-        : null;
-      const cancelBtn = canCancel(t.type, t.status)
-        ? h(
-            'button',
-            {
-              class: 'btn danger-outline',
-              onclick: async () => {
-                const r = await cancelTask(t);
-                if (r) toast('キャンセルにしました');
-                reload();
-              },
-            },
-            'キャンセルにする',
-          )
-        : null;
+  function load() {
+    call<Detail>('tasks.get', { id })
+      .then((d) => {
+        if (!main.isConnected) return;
+        current = d;
+        cacheDetail(d);
+        draw(d, false);
+      })
+      .catch((e: unknown) => {
+        if (!main.isConnected) return;
+        if (current) toast(e instanceof Error ? e.message : '最新の内容を読み込めませんでした', 'error');
+        else mount(main, h('div', { class: 'page' }, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした')));
+      });
+  }
 
-      mount(
-        main,
+  /** 状態を変えたら、その場で表示を変え、少し置いてから履歴ごと読み直す */
+  function onChanged(updated?: TaskView) {
+    if (updated && current) {
+      current = { ...current, task: updated, canBack: false };
+      draw(current, true);
+    }
+    clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(load, updated ? 2500 : 0);
+  }
+
+  function draw({ task: t, history: entries, canBack }: Detail, stale: boolean) {
+    const backBtn = canBack
+      ? h(
+          'button',
+          {
+            class: 'btn',
+            onclick: async () => {
+              const ok = await confirmDialog(`「${STATUS_LABELS[t.status]}」から1段戻しますか？`, '1段戻す');
+              if (!ok) return;
+              const r = await transition(t, 'back');
+              if (r) toast(`${STATUS_LABELS[r.status]}に戻しました`);
+              onChanged(r ?? undefined);
+            },
+          },
+          t.status === 'cancelled' ? 'キャンセルを取り消す' : '1段戻す',
+        )
+      : null;
+    const cancelBtn = canCancel(t)
+      ? h(
+          'button',
+          {
+            class: 'btn danger-outline',
+            onclick: async () => {
+              const r = await cancelTask(t);
+              if (r) toast('キャンセルにしました');
+              onChanged(r ?? undefined);
+            },
+          },
+          'キャンセルにする',
+        )
+      : null;
+
+    mount(
+      main,
+      h(
+        'div',
+        { class: 'page narrow' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn link back-link',
+            onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/')),
+          },
+          '← 戻る',
+        ),
+        h('div', { class: 'row-between' }, h('div', {}, deptBadge(t.department), h('span', { class: 'badge' }, TYPE_LABELS[t.type])), statusPill(t.status)),
+        h('h1', { class: 'page-title' }, taskHeading(t)),
+        statusBar(t, onChanged, { big: true }),
+        h('div', { class: 'detail-actions' }, backBtn, cancelBtn, t.status !== 'cancelled' ? h('a', { class: 'btn', href: `#/task/${t.id}/edit` }, '内容を変更') : null),
+        t.items.length
+          ? h('div', { class: 'card' }, h('h2', { class: 'section-title first' }, '品目'), h('ul', { class: 'task-items big' }, t.items.map((i) => h('li', {}, itemText(i)))))
+          : null,
+        h(
+          'dl',
+          { class: 'card dl' },
+          row(t.type === 'work' ? '予定日' : '出荷予定日', fmtDate(t.shipDate)),
+          row('開始日', t.startDate ? fmtDate(t.startDate) : ''),
+          row('件名', t.type === 'order' ? t.title : ''),
+          row('送り先名', t.shipToName),
+          row('出荷方法', t.shippingMethod ? methodName(t.shippingMethod) : ''),
+          row('担当者', t.assignees.map(staffName).join('・')),
+          row('現場メモ', t.fieldNote),
+          row('受注日', t.orderDate ? fmtDate(t.orderDate) : ''),
+          row('納品日', t.deliveryDate ? fmtDate(t.deliveryDate) : ''),
+          row('受付経路', CHANNEL_LABELS[t.channel] ?? ''),
+          row('元資料', t.sourceLink ? h('a', { href: t.sourceLink, target: '_blank', rel: 'noopener' }, '開く') : ''),
+          row('登録', `${staffName(t.createdBy)}　${fmtDateTime(t.createdAt)}`),
+          row(t.type === 'work' ? '完了' : '出荷', t.completedAt ? `${staffName(t.completedBy)}　${fmtDateTime(t.completedAt)}` : ''),
+          row('番号', t.id),
+        ),
         h(
           'div',
-          { class: 'page narrow' },
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn link back-link',
-              onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/')),
-            },
-            '← 戻る',
-          ),
-          h('div', { class: 'row-between' }, h('div', {}, deptBadge(t.department), h('span', { class: 'badge' }, TYPE_LABELS[t.type])), statusPill(t.status)),
-          h('h1', { class: 'page-title' }, taskHeading(t)),
-          advanceButtons(t, reload, { big: true }),
-          h('div', { class: 'detail-actions' }, backBtn, cancelBtn, t.status !== 'cancelled' ? h('a', { class: 'btn', href: `#/task/${t.id}/edit` }, '内容を変更') : null),
-          t.items.length
-            ? h('div', { class: 'card' }, h('h2', { class: 'section-title first' }, '品目'), h('ul', { class: 'task-items big' }, t.items.map((i) => h('li', {}, itemText(i)))))
-            : null,
-          h(
-            'dl',
-            { class: 'card dl' },
-            row(t.type === 'work' ? '予定日' : '出荷予定日', fmtDate(t.shipDate)),
-            row('開始日', t.startDate ? fmtDate(t.startDate) : ''),
-            row('件名', t.type === 'order' ? t.title : ''),
-            t.type === 'own' ? row('送り先の名前', t.customerName) : null,
-            row('送り先', t.shipTo),
-            row('出荷方法', t.shippingMethod ? methodName(t.shippingMethod) : ''),
-            row('担当者', t.assignees.map(staffName).join('・')),
-            row('現場メモ', t.fieldNote),
-            row('受注日', t.orderDate ? fmtDate(t.orderDate) : ''),
-            row('納品日', t.deliveryDate ? fmtDate(t.deliveryDate) : ''),
-            row('受付経路', CHANNEL_LABELS[t.channel] ?? ''),
-            row('元資料', t.sourceLink ? h('a', { href: t.sourceLink, target: '_blank', rel: 'noopener' }, '開く') : ''),
-            row('登録', `${staffName(t.createdBy)}　${fmtDateTime(t.createdAt)}`),
-            row(t.type === 'work' ? '完了' : '発送', t.completedAt ? `${staffName(t.completedBy)}　${fmtDateTime(t.completedAt)}` : ''),
-            row('番号', t.id),
-          ),
-          h(
-            'div',
-            { class: 'card' },
-            h('h2', { class: 'section-title first' }, '変更履歴'),
-            entries.length
-              ? h(
-                  'ol',
-                  { class: 'history' },
-                  entries.map((e) => h('li', {}, h('span', { class: 'muted' }, `${fmtDateTime(e.at)} ${e.whoName}`), h('br'), historyText(e))),
-                )
-              : h('p', { class: 'muted' }, '履歴はありません'),
-          ),
+          { class: 'card' },
+          h('h2', { class: 'section-title first' }, '変更履歴'),
+          entries.length
+            ? h(
+                'ol',
+                { class: 'history' },
+                entries.map((e) => h('li', {}, h('span', { class: 'muted' }, `${fmtDateTime(e.at)} ${e.whoName}`), h('br'), historyText(e))),
+              )
+            : h('p', { class: 'muted' }, '履歴はありません'),
+          stale ? h('p', { class: 'muted small' }, '最新の内容を読み込み中…') : null,
         ),
-      );
-    })
-    .catch((e: unknown) => {
-      mount(main, h('div', { class: 'page' }, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした')));
-    });
+      ),
+    );
+  }
+
+  load();
 }

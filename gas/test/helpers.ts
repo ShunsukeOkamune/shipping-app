@@ -16,6 +16,9 @@ export class MemTable<T extends object> implements Table<T> {
   insert(row: T) {
     this.rows.push({ ...row });
   }
+  insertMany(rows: T[]) {
+    rows.forEach((r) => this.insert(r));
+  }
   update(keyValue: string, patch: Partial<T>) {
     const i = this.rows.findIndex((r) => String(r[this.key]) === keyValue);
     if (i < 0) return false;

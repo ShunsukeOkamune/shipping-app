@@ -1,7 +1,7 @@
 // 画面の入口。ログイン状態を確かめて、URLの # の後ろで画面を切り替える。
 import { apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
 import './styles.css';
-import { loadCachedMe, loadMasters, saveMe, state } from './state';
+import { loadCachedMasters, loadCachedMe, loadMasters, saveMe, state } from './state';
 import { confirmDialog, h, mount, toast } from './ui';
 import { renderAdmin } from './views/admin';
 import { renderDetail } from './views/detail';
@@ -102,6 +102,7 @@ async function route(): Promise<void> {
     }
   }
 
+  if (!state.masters) state.masters = loadCachedMasters();
   if (!state.masters) {
     try {
       await loadMasters();
@@ -147,17 +148,19 @@ window.addEventListener('hashchange', () => {
 });
 
 // 起動時にサーバーで自分の情報を確かめ直す（無効にされた人はここでログイン画面に戻る）
+// 候補（担当者名など）も、端末に覚えている分で先に表示し、ここで最新に読み直す。
 async function start() {
   await route();
   if (getToken() && apiConfigured() && !isMonitorDevice()) {
-    try {
-      const r = await call<{ staff: StaffPublic }>('auth.me');
-      const changed = JSON.stringify(r.staff) !== JSON.stringify(state.me);
-      saveMe(r.staff);
-      if (changed) void route();
-    } catch {
-      // 通信できないときは端末に覚えている情報のまま表示する
+    const before = JSON.stringify(state.masters);
+    const [me] = await Promise.allSettled([call<{ staff: StaffPublic }>('auth.me'), loadMasters()]);
+    let changed = JSON.stringify(state.masters) !== before;
+    if (me.status === 'fulfilled') {
+      changed ||= JSON.stringify(me.value.staff) !== JSON.stringify(state.me);
+      saveMe(me.value.staff);
     }
+    // 入力中の画面は作り直さない（書きかけが消えるため）
+    if (changed && !/^#\/(new|task\/[^/]+\/edit)/.test(location.hash)) void route();
   }
 }
 void start();

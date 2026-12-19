@@ -50,19 +50,9 @@ export type TaskType = 'order' | 'own' | 'work';
 
 /**
  * 状態。シートには英字で持ち、画面で日本語にする。
- * review=要確認 confirmed=受注確定 preparing=準備中 packed=梱包済 shipped=発送済
- * todo=未着手 doing=作業中 done=完了 cancelled=キャンセル
+ * todo=未着手 doing=作業中 done=完了 shipped=出荷済み（出荷のみ） cancelled=キャンセル
  */
-export type TaskStatus =
-  | 'review'
-  | 'confirmed'
-  | 'preparing'
-  | 'packed'
-  | 'shipped'
-  | 'todo'
-  | 'doing'
-  | 'done'
-  | 'cancelled';
+export type TaskStatus = 'todo' | 'doing' | 'done' | 'shipped' | 'cancelled';
 
 export interface Task {
   id: string;
@@ -76,8 +66,10 @@ export interface Task {
   startDate: string;
   deliveryDate: string;
   orderDate: string;
+  /** 取引先（受注出荷のみ） */
   customerName: string;
-  shipTo: string;
+  /** 送り先の名前（宛名）。住所・電話は持たない（現場モニターにも表示する） */
+  shipToName: string;
   shippingMethod: string;
   assignees: string[];
   channel: string;
@@ -99,8 +91,11 @@ export interface TaskItem {
   id: string;
   taskId: string;
   itemName: string;
-  quantity: number;
+  /** 入り量（例：5kg箱の 5）。0 は未入力 */
+  packSize: number;
   unit: string;
+  /** 数量（入り量があれば箱などの数、なければ単位の数） */
+  quantity: number;
   packageCount: number;
   spare: number;
   freeeOrderLineId: string;

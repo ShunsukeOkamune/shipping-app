@@ -1,23 +1,22 @@
-// 現場モニター：担当部門の本日分を全画面で大きく表示する。
+﻿// 現場モニター：担当部門の本日分を全画面で大きく表示する。
 // 管理画面で発行した「鍵入りのURL」（#/monitor/鍵）を一度開くと、その端末はモニター専用になる。
 import { ApiError, call, setToken } from '../api';
 import { deptName, loadMasters, state } from '../state';
 import {
-  advanceLabel,
+  applyPending,
   fmtDate,
   isClosed,
   itemText,
   methodName,
-  nextStatuses,
-  STATUS_LABELS,
+  replaceTask,
+  statusBar,
   statusPill,
   taskHeading,
-  transition,
   typeBadge,
   type TaskList,
   type TaskView,
 } from '../tasks';
-import { confirmDialog, h, mount, toast } from '../ui';
+import { confirmDialog, h, mount } from '../ui';
 
 const DEVICE_KEY = 'shipping.monitorDevice';
 const REFRESH_MS = 60_000;
@@ -131,6 +130,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
 
   let today = '';
   let loading = false;
+  let current: TaskList | null = null;
 
   async function load() {
     if (loading) return;
@@ -144,15 +144,8 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         return;
       }
       today = r.today;
-      dateEl.textContent = fmtDate(r.today);
-      const open = r.tasks.filter((t) => !isClosed(t.status));
-      const closed = r.tasks.filter((t) => isClosed(t.status));
-      mount(
-        list,
-        ...(open.length ? open.map((t) => card(t)) : [h('p', { class: 'mon-empty' }, '残っている予定はありません')]),
-        closed.length ? h('h2', { class: 'mon-closed-title' }, `終わったもの（${closed.length}件）`) : null,
-        closed.length ? h('div', { class: 'mon-closed' }, closed.map((t) => card(t))) : null,
-      );
+      current = r;
+      draw(r);
       status.textContent = `最終更新 ${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}（60秒ごとに更新）`;
       status.classList.remove('error');
     } catch (e) {
@@ -168,13 +161,35 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     }
   }
 
+  function draw(r: TaskList) {
+    dateEl.textContent = fmtDate(r.today);
+    const tasks = applyPending(r.tasks);
+    const open = tasks.filter((t) => !isClosed(t));
+    const closed = tasks.filter((t) => isClosed(t));
+    mount(
+      list,
+      ...(open.length ? open.map((t) => card(t)) : [h('p', { class: 'mon-empty' }, '残っている予定はありません')]),
+      closed.length ? h('h2', { class: 'mon-closed-title' }, `終わったもの（${closed.length}件）`) : null,
+      closed.length ? h('div', { class: 'mon-closed' }, closed.map((t) => card(t))) : null,
+    );
+  }
+
+  /** 押した瞬間に表示を変え、保存は裏で行う（失敗したら読み直す） */
+  function onChanged(updated?: TaskView) {
+    if (updated && current) {
+      current = { ...current, tasks: replaceTask(current.tasks, updated) };
+      draw(current);
+    } else {
+      void load();
+    }
+  }
+
   function card(t: TaskView): HTMLElement {
-    const options = nextStatuses(t.type, t.status);
-    const late = t.shipDate < today && !isClosed(t.status);
+    const late = t.shipDate < today && !isClosed(t);
     const packages = t.items.reduce((n, i) => n + (i.packageCount || 0), 0);
     return h(
       'article',
-      { class: `mon-card${isClosed(t.status) ? ' is-closed' : ''}${late ? ' is-late' : ''}` },
+      { class: `mon-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}` },
       h(
         'div',
         { class: 'mon-card-main' },
@@ -184,33 +199,12 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         h(
           'p',
           { class: 'mon-meta' },
-          [t.shippingMethod ? methodName(t.shippingMethod) : '', packages ? `梱包 計${packages}` : '', t.fieldNote].filter(Boolean).join('　'),
+          [t.shipToName ? `送り先：${t.shipToName}` : '', t.shippingMethod ? methodName(t.shippingMethod) : '', packages ? `梱包 計${packages}` : '', t.fieldNote]
+            .filter(Boolean)
+            .join('　'),
         ),
+        statusBar(t, onChanged, { big: true, confirm: true }),
       ),
-      options.length
-        ? h(
-            'div',
-            { class: 'mon-actions' },
-            options.map((to) =>
-              h(
-                'button',
-                {
-                  class: `btn primary mon-btn st-btn-${to}`,
-                  onclick: async (ev: Event) => {
-                    const btn = ev.currentTarget as HTMLButtonElement;
-                    const ok = await confirmDialog(`「${taskHeading(t)}」を\n「${STATUS_LABELS[to]}」にしますか？`, advanceLabel(to));
-                    if (!ok) return;
-                    btn.disabled = true;
-                    const r = await transition(t, 'advance', to);
-                    if (r) toast(`${taskHeading(t)}：${STATUS_LABELS[to]}にしました`);
-                    await load();
-                  },
-                },
-                advanceLabel(to),
-              ),
-            ),
-          )
-        : null,
     );
   }
 

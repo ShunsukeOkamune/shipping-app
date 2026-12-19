@@ -1111,3 +1111,103 @@ body.monitor-mode .dialog-msg {
   font-weight: 700;
   line-height: 1.5;
 }
+
+/* ===== 状態の横並びボタン（未着手・作業中・完了・出荷済み） ===== */
+.pill.st-todo { background: #e3f2fd; color: #0d47a1; }
+.pill.st-doing { background: #fff3e0; color: #bf360c; }
+.pill.st-done { background: #ede7f6; color: #4527a0; }
+.pill.st-shipped { background: #e8f5e9; color: #1b5e20; }
+
+.status-bar {
+  display: flex;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #fff;
+}
+
+.status-bar .seg {
+  flex: 1;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.status-bar .seg:first-child {
+  border-left: 0;
+}
+
+.status-bar .seg:active {
+  background: #f1f3f1;
+}
+
+.status-bar .seg.active {
+  color: #fff;
+}
+
+.status-bar .seg.active.st-todo { background: #1565c0; }
+.status-bar .seg.active.st-doing { background: #e65100; }
+.status-bar .seg.active.st-done { background: #5e35b1; }
+.status-bar .seg.active.st-shipped { background: #2e7d32; }
+
+.status-bar.big .seg {
+  min-height: 56px;
+  font-size: 1.05rem;
+}
+
+body.monitor-mode .status-bar.big {
+  margin-top: 14px;
+}
+
+body.monitor-mode .status-bar.big .seg {
+  min-height: 80px;
+  font-size: 1.45rem;
+}
+
+/* ===== 品目の入力（品名／入り量・単位×数量／梱包数・予備） ===== */
+.item-row .item-nums {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto 1fr;
+  align-items: end;
+  gap: 6px;
+}
+
+.item-row .item-nums.sub {
+  grid-template-columns: 1fr 1fr;
+}
+
+.item-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.item-x {
+  padding-bottom: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.items-edit.pack-required .item-cell.pack > span::after {
+  content: '（必須）';
+  color: var(--danger);
+}
+
+.items-edit.pack-required .item-row .item-nums.sub {
+  grid-template-columns: 1fr 1fr;
+}
+
+.items-edit.pack-required .item-cell.spare {
+  display: none;
+}

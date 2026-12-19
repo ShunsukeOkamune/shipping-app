@@ -2,17 +2,22 @@
 // 音声入力が使えるよう、特別な入力部品は使わず通常の入力欄にする。
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
+import { getCached } from '../cache';
+import { cacheDetail, type Detail } from './detail';
 import { state } from '../state';
 import { CHANNEL_LABELS, TYPE_LABELS, type TaskItem, type TaskType, type TaskView } from '../tasks';
 import { busy, h, mount, toast } from '../ui';
 
 const TYPE_HELP: Record<TaskType, string> = {
-  order: 'お客様からの注文',
+  order: '卸先など、納品書が必要な注文（店舗の客注発送は含めない）',
   own: 'サンプル・贈答・お詫びの品など、自社負担で送るもの',
   work: '出荷を伴わない作業（期限や担当を決めて管理するもの）',
 };
 
-type ItemRow = Pick<TaskItem, 'itemName' | 'quantity' | 'unit' | 'packageCount' | 'spare'>;
+/** 入り量が必須の部門（GAS 側と同じ） */
+const PACK_SIZE_REQUIRED = ['kaju'];
+
+type ItemRow = Pick<TaskItem, 'itemName' | 'packSize' | 'unit' | 'quantity' | 'packageCount' | 'spare'>;
 
 /** 新規登録：種別を選ぶ画面 */
 export function renderNewTask(main: HTMLElement, type?: string): void {
@@ -82,7 +87,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
 
   const title = text('title', task?.title ?? '', { maxlength: 100 });
   const customerName = text('customerName', task?.customerName ?? '', { maxlength: 100 });
-  const shipTo = h('textarea', { name: 'shipTo', rows: 2, maxlength: 500 }, task?.shipTo ?? '') as HTMLTextAreaElement;
+  const shipToName = text('shipToName', task?.shipToName ?? '', { maxlength: 100 });
   const shipDate = dateInput('shipDate', task?.shipDate ?? today);
   const orderDate = dateInput('orderDate', task?.orderDate ?? (task ? '' : today));
   const deliveryDate = dateInput('deliveryDate', task?.deliveryDate ?? '');
@@ -124,21 +129,46 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
   department.addEventListener('change', drawAssignees);
   drawAssignees();
 
-  // 品目（複数行）
+  // 品目（複数行）。1行＝品名／入り量・単位・数量／梱包数（・予備）
+  // 例：ミカン 5 kg × 10 、梱包 5 →「ミカン 5kg×10（5梱包）」
   const itemsBox = h('div', { class: 'items-edit' });
+  const itemsHelp = h('small', { class: 'muted' });
   const rows: { el: HTMLElement; get: () => Record<string, string> }[] = [];
+  const numInput = (value: number | undefined, label: string, decimal = true) =>
+    h('input', { type: 'text', inputmode: decimal ? 'decimal' : 'numeric', value: value || '', placeholder: label, 'aria-label': label }) as HTMLInputElement;
+  const labeled = (label: string, input: HTMLElement, cls = '') => h('label', { class: `item-cell ${cls}` }, h('span', {}, label), input);
+
+  /** 部門によって「入り量（必須）」の表示と、予備の欄の有無を切り替える */
+  function updateItemsHelp() {
+    const kaju = PACK_SIZE_REQUIRED.includes(department.value);
+    itemsBox.classList.toggle('pack-required', kaju);
+    itemsHelp.textContent = kaju
+      ? '品名・入り量・単位・数量は必須、梱包数は任意です（例：ミカン 5kg×10、梱包5）'
+      : '品名・単位・数量は必須、入り量・梱包数・予備は任意です（例：苗木 10本）';
+  }
+  department.addEventListener('change', updateItemsHelp);
+
   function addItemRow(it?: Partial<ItemRow>) {
-    const name = text('itemName', it?.itemName ?? '', { placeholder: '品目名', maxlength: 100, 'aria-label': '品目名' });
-    const qty = h('input', { type: 'text', inputmode: 'decimal', value: it?.quantity || '', placeholder: '数量', 'aria-label': '数量' }) as HTMLInputElement;
+    const name = text('itemName', it?.itemName ?? '', { placeholder: '品名（例：ミカン）', maxlength: 100, 'aria-label': '品名' });
+    const pack = numInput(it?.packSize, '入り量');
     const unit = text('unit', it?.unit ?? '', { placeholder: '単位', maxlength: 20, 'aria-label': '単位', list: 'unit-list' });
-    const pkg = h('input', { type: 'text', inputmode: 'numeric', value: it?.packageCount || '', placeholder: '梱包数', 'aria-label': '梱包数' }) as HTMLInputElement;
-    const spare = h('input', { type: 'text', inputmode: 'decimal', value: it?.spare || '', placeholder: '予備', 'aria-label': '予備' }) as HTMLInputElement;
+    const qty = numInput(it?.quantity, '数量');
+    const pkg = numInput(it?.packageCount, '梱包数', false);
+    const spare = numInput(it?.spare, '予備');
     const row = {
       el: h(
         'div',
         { class: 'item-row' },
         name,
-        h('div', { class: 'item-nums' }, qty, unit, pkg, spare),
+        h(
+          'div',
+          { class: 'item-nums' },
+          labeled('入り量', pack, 'pack'),
+          labeled('単位', unit),
+          h('span', { class: 'item-x', 'aria-hidden': 'true' }, '×'),
+          labeled('数量', qty),
+        ),
+        h('div', { class: 'item-nums sub' }, labeled('梱包数', pkg), labeled('予備', spare, 'spare')),
         h(
           'button',
           {
@@ -157,6 +187,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
       // 数は文字のまま送り、サーバー側で確かめる（「abc」などは日本語のエラーで返る）
       get: () => ({
         itemName: name.value,
+        packSize: halfWidth(pack.value),
         quantity: halfWidth(qty.value),
         unit: unit.value,
         packageCount: halfWidth(pkg.value),
@@ -167,6 +198,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
     itemsBox.append(row.el);
   }
   (task?.items.length ? task.items : [undefined]).forEach((it) => addItemRow(it));
+  updateItemsHelp();
 
   const message = h('p', { class: 'error-text', role: 'alert' });
   const submit = h('button', { type: 'submit', class: 'btn primary block big' }, task ? '変更を保存' : '登録する');
@@ -188,8 +220,8 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
         };
         if (shipping) {
           Object.assign(payload, {
-            customerName: customerName.value,
-            shipTo: shipTo.value,
+            customerName: type === 'order' ? customerName.value : '',
+            shipToName: shipToName.value,
             shippingMethod: method.value,
             items: rows.map((r) => r.get()),
           });
@@ -207,6 +239,9 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
           try {
             const saved = await call<TaskView>(task ? 'tasks.update' : 'tasks.create', payload, { write: true });
             toast(task ? '変更を保存しました' : '登録しました');
+            // 詳細画面を待たずに出せるよう、保存した内容を覚えておく（履歴は詳細画面で読み直す）
+            const old = getCached<Detail>(`detail.${saved.id}`);
+            cacheDetail({ task: saved, history: old?.history ?? [], canBack: false });
             location.hash = `#/task/${saved.id}`;
           } catch (e) {
             message.textContent = e instanceof ApiError ? e.message : '保存できませんでした';
@@ -221,8 +256,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
     type === 'order'
       ? field('取引先', customerName, '必須')
       : field('件名', title, type === 'own' ? '必須（例：サンプル送付、お詫びの品）' : '必須（例：剪定、草刈り）'),
-    type === 'own' ? field('送り先の名前', customerName) : null,
-    shipping ? field('送り先（住所・電話など）', shipTo, '現場モニターには表示しません') : null,
+    shipping ? field('送り先名', shipToName, '宛名だけを入れます（住所・電話は入れない）。現場モニターにも表示します') : null,
     field(type === 'work' ? '予定日（期限）' : '出荷予定日', shipDate),
     type === 'order' ? h('div', { class: 'two' }, field('受注日', orderDate), field('納品日', deliveryDate)) : null,
     shipping ? field('出荷方法', method) : null,
@@ -231,10 +265,10 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
           'fieldset',
           { class: 'field' },
           h('legend', {}, '品目'),
-          h('small', { class: 'muted' }, '数量・単位・梱包数・予備は空欄でもかまいません（梱包数・予備は主に山林・緑化）'),
+          itemsHelp,
           itemsBox,
           h('button', { type: 'button', class: 'btn small', onclick: () => addItemRow() }, '＋ 品目を追加'),
-          h('datalist', { id: 'unit-list' }, ['kg', '箱', '本', '個', 'ケース', '袋', '株', 'セット'].map((u) => h('option', { value: u }))),
+          h('datalist', { id: 'unit-list' }, ['kg', 'g', '本', '個', '箱', 'L', 'ケース', '袋', '株', 'セット'].map((u) => h('option', { value: u }))),
         )
       : null,
     h('fieldset', { class: 'field' }, h('legend', {}, '担当者'), assigneeBox),

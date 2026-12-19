@@ -1,0 +1,28 @@
+// 前回読み込んだ内容を端末に覚えておき、次に開いたときすぐ表示する（そのあと最新に読み直す）。
+// GAS は1回の通信に2〜3秒かかるため、待たずに画面を出すための工夫。
+const PREFIX = 'shipping.cache.';
+
+export function getCached<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(PREFIX + key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCached(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(PREFIX + key, JSON.stringify(value));
+  } catch {
+    // 容量いっぱいなどで保存できなくても、表示には困らない
+  }
+}
+
+/** ログアウト・ログイン時に消す（別の人の内容を出さないため） */
+export function clearCache(): void {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k?.startsWith(PREFIX)) localStorage.removeItem(k);
+  }
+}

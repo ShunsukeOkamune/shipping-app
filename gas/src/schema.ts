@@ -25,7 +25,7 @@ export const SHEETS = {
       deliveryDate: 's',
       orderDate: 's',
       customerName: 's',
-      shipTo: 's',
+      shipToName: 's',
       shippingMethod: 's',
       assignees: 'a',
       channel: 's',
@@ -53,6 +53,8 @@ export const SHEETS = {
       quantity: 'n',
       unit: 's',
       packageCount: 'n',
+      // 段階2の見直しで追加（列は右端に足される）
+      packSize: 'n',
       spare: 'n',
       freeeOrderLineId: 's',
     },

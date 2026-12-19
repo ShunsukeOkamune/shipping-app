@@ -6,6 +6,8 @@ export interface Table<T> {
   all(): T[];
   find(pred: (row: T) => boolean): T | undefined;
   insert(row: T): void;
+  /** 複数行をまとめて追加する */
+  insertMany(rows: T[]): void;
   /** key 列が一致する行を patch で上書きする。見つからなければ false */
   update(keyValue: string, patch: Partial<T>): boolean;
   /** 条件に合う行を削除し、削除した件数を返す */

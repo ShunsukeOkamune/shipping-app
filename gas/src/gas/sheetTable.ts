@@ -38,29 +38,28 @@ function fromCell(v: unknown, t: ColType): unknown {
 
 export class SheetTable<T extends object> implements Table<T> {
   private rows: T[] | null = null;
-  private readonly cols: string[];
+  private head: string[] | null = null;
+  private sh: GoogleAppsScript.Spreadsheet.Sheet | null = null;
 
   constructor(
     private readonly ss: GoogleAppsScript.Spreadsheet.Spreadsheet,
     private readonly def: SheetDef,
-  ) {
-    this.cols = Object.keys(def.columns);
-  }
+  ) {}
 
   private sheet(): GoogleAppsScript.Spreadsheet.Sheet {
+    if (this.sh) return this.sh;
     const sh = this.ss.getSheetByName(this.def.name);
     if (!sh) throw new Error(`シート ${this.def.name} がありません。setup() を実行してください`);
-    return sh;
+    return (this.sh = sh);
   }
 
+  /** 見出しと全行を1回の読み取りで取る（スプレッドシートへの問い合わせ回数を減らすと速くなる） */
   private load(): T[] {
     if (this.rows) return this.rows;
-    const sh = this.sheet();
-    const last = sh.getLastRow();
-    if (last < 2) return (this.rows = []);
-    const header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-    const values = sh.getRange(2, 1, last - 1, header.length).getValues();
-    this.rows = values.map((r) => {
+    const values = this.sheet().getDataRange().getValues();
+    this.head = (values[0] ?? []).map(String);
+    const header = this.head;
+    this.rows = values.slice(1).map((r) => {
       const o: Record<string, unknown> = {};
       header.forEach((h, i) => {
         const t = this.def.columns[h];
@@ -71,9 +70,26 @@ export class SheetTable<T extends object> implements Table<T> {
     return this.rows;
   }
 
+  /**
+   * 書き込み用の見出し。列定義に増えた列がシートになければ右端に足す
+   * （列を増やしたあと setup() を実行し直さなくても、書き込んだ値が消えないように）。
+   */
   private header(): string[] {
-    const sh = this.sheet();
-    return sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    this.load();
+    const header = this.head!;
+    const missing = Object.keys(this.def.columns).filter((c) => !header.includes(c));
+    if (missing.length) {
+      const sh = this.sheet();
+      const range = sh.getRange(1, header.length + 1, 1, missing.length);
+      range.setValues([missing]).setFontWeight('bold');
+      missing.forEach((c, i) => {
+        if (this.def.columns[c] === 's' || this.def.columns[c] === 'a') {
+          sh.getRange(1, header.length + 1 + i, sh.getMaxRows(), 1).setNumberFormat('@');
+        }
+      });
+      header.push(...missing);
+    }
+    return header;
   }
 
   private toRow(row: T, header: string[]): (string | number | boolean)[] {
@@ -93,9 +109,17 @@ export class SheetTable<T extends object> implements Table<T> {
   }
 
   insert(row: T): void {
+    this.insertMany([row]);
+  }
+
+  insertMany(list: T[]): void {
+    if (!list.length) return;
     const rows = this.load();
-    this.sheet().appendRow(this.toRow(row, this.header()));
-    rows.push(row);
+    const header = this.header();
+    const sh = this.sheet();
+    // 見出しの行 + 今ある行の次から書く（appendRow を何度も呼ぶより速い）
+    sh.getRange(rows.length + 2, 1, list.length, header.length).setValues(list.map((r) => this.toRow(r, header)));
+    rows.push(...list);
   }
 
   update(keyValue: string, patch: Partial<T>): boolean {
@@ -116,13 +140,20 @@ export class SheetTable<T extends object> implements Table<T> {
     const rows = this.load();
     const sh = this.sheet();
     let n = 0;
-    // 下の行から消すと行番号がずれない
-    for (let i = rows.length - 1; i >= 0; i--) {
-      if (pred(rows[i])) {
-        sh.deleteRow(i + 2);
-        rows.splice(i, 1);
-        n++;
+    // 下の行から消すと行番号がずれない。続いている行はまとめて消す
+    let i = rows.length - 1;
+    while (i >= 0) {
+      if (!pred(rows[i])) {
+        i--;
+        continue;
       }
+      let start = i;
+      while (start - 1 >= 0 && pred(rows[start - 1])) start--;
+      const count = i - start + 1;
+      sh.deleteRows(start + 2, count);
+      rows.splice(start, count);
+      n += count;
+      i = start - 1;
     }
     return n;
   }

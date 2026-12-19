@@ -1,20 +1,25 @@
 // タスク一覧：終わっていないものを出荷予定日順に。種別・状態・部門で絞り込む。
 import { call } from '../api';
+import { getCached, setCached } from '../cache';
 import { state } from '../state';
 import {
+  applyPending,
   autoRefresh,
   filterMine,
   FLOWS,
   fmtDate,
+  isClosed,
   mineToggle,
+  replaceTask,
   STATUS_LABELS,
   taskCard,
   TYPE_LABELS,
   type TaskList,
   type TaskStatus,
   type TaskType,
+  type TaskView,
 } from '../tasks';
-import { h, mount } from '../ui';
+import { h, mount, toast } from '../ui';
 
 const FILTER_KEY = 'shipping.listFilter';
 
@@ -46,18 +51,23 @@ export function renderList(main: HTMLElement): () => void {
   const f = loadFilter();
   const save = () => {
     localStorage.setItem(FILTER_KEY, JSON.stringify(f));
+    // 絞り込みを変えたら、その条件で前回読んだ内容をすぐ出し、最新を読み直す
+    current = getCached<TaskList>(cacheKey());
+    if (current) draw(current);
+    else mount(body, h('p', { class: 'center muted' }, '読み込み中…'));
+    loading = false;
     void load();
   };
-  const openStatuses = Array.from(new Set(Object.values(FLOWS).flat())).filter(
-    (s) => s !== 'shipped' && s !== 'done' && s !== 'review',
-  );
+  // 一覧は終わっていないものなので、出荷済みは選択肢に出さない（作業の「完了」は終わり扱い）
+  const openStatuses = FLOWS.order.filter((s) => s !== 'shipped');
   const body = h('div', {}, h('p', { class: 'center muted' }, '読み込み中…'));
+  const status = h('p', { class: 'muted small updated' });
   mount(
     main,
     h(
       'div',
       { class: 'page' },
-      h('div', { class: 'row-between' }, h('h1', { class: 'page-title' }, 'タスク一覧'), mineToggle(() => void load())),
+      h('div', { class: 'row-between' }, h('h1', { class: 'page-title' }, 'タスク一覧'), mineToggle(() => current && draw(current))),
       h(
         'div',
         { class: 'filters' },
@@ -90,46 +100,81 @@ export function renderList(main: HTMLElement): () => void {
         ),
       ),
       body,
+      status,
     ),
   );
+
+  // 絞り込み（部門・種別）ごとに前回の内容を覚えておき、すぐ表示する
+  const cacheKey = () => `list.open.${f.department}.${f.type}`;
+  let current = getCached<TaskList>(cacheKey());
+  if (current) {
+    draw(current);
+    status.textContent = '最新の内容を読み込み中…';
+  }
+
+  function onChanged(updated?: TaskView) {
+    if (updated && current) {
+      current = { ...current, tasks: replaceTask(current.tasks, updated) };
+      setCached(cacheKey(), current);
+      draw(current);
+    } else {
+      void load();
+    }
+  }
+
+  function draw(r: TaskList) {
+    let tasks = filterMine(applyPending(r.tasks)).filter((t) => !isClosed(t));
+    if (f.status) tasks = tasks.filter((t) => t.status === f.status);
+    if (!tasks.length) {
+      mount(body, h('p', { class: 'muted center' }, '条件に合うタスクはありません。'));
+      return;
+    }
+    // 出荷予定日ごとに見出しを付ける
+    const groups = new Map<string, TaskView[]>();
+    for (const t of tasks) {
+      const key = t.shipDate < r.today ? 'late' : t.shipDate;
+      groups.set(key, [...(groups.get(key) ?? []), t]);
+    }
+    mount(
+      body,
+      ...Array.from(groups.entries()).flatMap(([d, list]) => [
+        h(
+          'h2',
+          { class: `section-title${d === 'late' ? ' late' : ''}` },
+          d === 'late' ? '予定日を過ぎたもの' : d === r.today ? `${fmtDate(d)} 今日` : fmtDate(d),
+          h('span', { class: 'count' }, `${list.length}件`),
+        ),
+        ...list.map((t) => taskCard(t, r.today, onChanged)),
+      ]),
+      r.truncated ? h('p', { class: 'muted' }, '件数が多いため、先頭の500件だけ表示しています。') : null,
+    );
+  }
 
   let loading = false;
   async function load() {
     if (loading) return;
     loading = true;
+    const key = cacheKey();
     try {
       const r = await call<TaskList>('tasks.list', {
         scope: 'open',
         department: f.department || undefined,
         types: f.type ? [f.type] : undefined,
       });
-      let tasks = filterMine(r.tasks);
-      if (f.status) tasks = tasks.filter((t) => t.status === f.status);
-      if (!tasks.length) {
-        mount(body, h('p', { class: 'muted center' }, '条件に合うタスクはありません。'));
-        return;
-      }
-      // 出荷予定日ごとに見出しを付ける
-      const groups = new Map<string, typeof tasks>();
-      for (const t of tasks) {
-        const key = t.shipDate < r.today ? 'late' : t.shipDate;
-        groups.set(key, [...(groups.get(key) ?? []), t]);
-      }
-      mount(
-        body,
-        ...Array.from(groups.entries()).flatMap(([d, list]) => [
-          h(
-            'h2',
-            { class: `section-title${d === 'late' ? ' late' : ''}` },
-            d === 'late' ? '予定日を過ぎたもの' : d === r.today ? `${fmtDate(d)} 今日` : fmtDate(d),
-            h('span', { class: 'count' }, `${list.length}件`),
-          ),
-          ...list.map((t) => taskCard(t, r.today, () => void load())),
-        ]),
-        r.truncated ? h('p', { class: 'muted' }, '件数が多いため、先頭の500件だけ表示しています。') : null,
-      );
+      if (!main.isConnected || key !== cacheKey()) return;
+      current = r;
+      setCached(key, r);
+      draw(r);
+      status.textContent = '30秒ごとに自動で更新します';
     } catch (e) {
-      mount(body, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした'));
+      if (!main.isConnected) return;
+      const msg = e instanceof Error ? e.message : '読み込めませんでした';
+      if (current) {
+        status.textContent = '最新の内容を読み込めませんでした（前回の内容を表示しています）';
+        toast(msg, 'error');
+      } else {
+        mount(body, h('p', { class: 'error-box' }, msg));
+      }
     } finally {
       loading = false;
     }

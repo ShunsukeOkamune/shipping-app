@@ -1,4 +1,5 @@
-// 種別ごとの工程と、状態を進める・1段戻す・キャンセルするときのルール。GASに依存しない。
+// 種別ごとの工程と、状態を変える・1段戻す・キャンセルするときのルール。GASに依存しない。
+// 2026-12-20 岡宗さんの確認で、状態は「未着手→作業中→完了→出荷済み」に統一した（docs/notes.md）。
 import type { TaskStatus, TaskType } from './types';
 
 export const TYPE_LABELS: Record<TaskType, string> = {
@@ -8,30 +9,38 @@ export const TYPE_LABELS: Record<TaskType, string> = {
 };
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
-  review: '要確認',
-  confirmed: '受注確定',
-  preparing: '準備中',
-  packed: '梱包済',
-  shipped: '発送済',
   todo: '未着手',
   doing: '作業中',
   done: '完了',
+  shipped: '出荷済み',
   cancelled: 'キャンセル',
 };
 
-/** 種別ごとの工程の並び（キャンセルは含まない） */
+/** 種別ごとの工程の並び（キャンセルは含まない）。作業タスクは出荷しないので「完了」まで */
 export const FLOWS: Record<TaskType, TaskStatus[]> = {
-  order: ['review', 'confirmed', 'preparing', 'packed', 'shipped'],
-  own: ['preparing', 'packed', 'shipped'],
+  order: ['todo', 'doing', 'done', 'shipped'],
+  own: ['todo', 'doing', 'done', 'shipped'],
   work: ['todo', 'doing', 'done'],
 };
 
-/** 手入力で登録したときの最初の状態（要確認は段階5の自動取り込みで使う） */
+/** 登録したときの最初の状態 */
 export const INITIAL_STATUS: Record<TaskType, TaskStatus> = {
-  order: 'confirmed',
-  own: 'preparing',
+  order: 'todo',
+  own: 'todo',
   work: 'todo',
 };
+
+/** 以前の状態名（段階2前半）を今の状態に読み替える */
+const LEGACY: Record<string, TaskStatus> = {
+  review: 'todo',
+  confirmed: 'todo',
+  preparing: 'doing',
+  packed: 'done',
+};
+
+export function normalizeStatus(s: string): TaskStatus {
+  return LEGACY[s] ?? (s as TaskStatus);
+}
 
 export function isTaskType(v: unknown): v is TaskType {
   return v === 'order' || v === 'own' || v === 'work';
@@ -41,51 +50,53 @@ export function isStatus(v: unknown): v is TaskStatus {
   return typeof v === 'string' && v in STATUS_LABELS;
 }
 
-/** 発送済・完了・キャンセル（それ以上進まない状態） */
-export function isClosed(status: TaskStatus): boolean {
-  return status === 'shipped' || status === 'done' || status === 'cancelled';
+type TaskLike = { type: TaskType; status: TaskStatus };
+
+/** 工程の最後の状態（出荷は「出荷済み」、作業は「完了」） */
+export function finalStatus(type: TaskType): TaskStatus {
+  const flow = FLOWS[type];
+  return flow[flow.length - 1];
 }
 
-/** 完了扱い（完了者・完了日時を記録する状態） */
-export function isCompleted(status: TaskStatus): boolean {
-  return status === 'shipped' || status === 'done';
+/** 完了扱い（完了者・完了日時を記録する状態）：工程の最後 */
+export function isCompleted(t: TaskLike): boolean {
+  return t.status === finalStatus(t.type);
 }
 
-/** 次の状態の候補。作業タスクの未着手からは、作業中を飛ばして完了にもできる */
+/** 終わったもの：工程の最後か、キャンセル */
+export function isClosed(t: TaskLike): boolean {
+  return t.status === 'cancelled' || isCompleted(t);
+}
+
+/** 選べる状態（工程の中ならどれでも選べる。キャンセル中は選べない） */
+export function selectableStatuses(t: TaskLike): TaskStatus[] {
+  return t.status === 'cancelled' ? [] : FLOWS[t.type];
+}
+
+/** 次の状態の候補（現場モニターの「〇〇にする」ボタン） */
 export function nextStatuses(type: TaskType, status: TaskStatus): TaskStatus[] {
   const flow = FLOWS[type];
   const i = flow.indexOf(status);
   if (i < 0 || i === flow.length - 1) return [];
-  if (type === 'work' && status === 'todo') return ['doing', 'done'];
   return [flow[i + 1]];
 }
 
-export function canCancel(type: TaskType, status: TaskStatus): boolean {
-  return FLOWS[type].includes(status) && !isCompleted(status);
+export function canCancel(t: TaskLike): boolean {
+  return FLOWS[t.type].includes(t.status) && !isCompleted(t);
 }
 
 /**
  * 1段戻したときの状態。戻せなければ null。
- * - キャンセルは、キャンセルする前の状態（cancelledFrom）に戻す
- * - 作業タスクの完了は、作業中を経ていれば（開始日があれば）作業中、なければ未着手に戻す
- * - 手入力の受注出荷は受注確定から始まるので、受注確定より前（要確認）には戻さない
+ * キャンセルは、キャンセルする前の状態（cancelledFrom）に戻す。
  */
-export function previousStatus(
-  type: TaskType,
-  status: TaskStatus,
-  opts: { startDate?: string; cancelledFrom?: TaskStatus | null } = {},
-): TaskStatus | null {
-  if (status === 'cancelled') {
+export function previousStatus(t: TaskLike, opts: { cancelledFrom?: TaskStatus | null } = {}): TaskStatus | null {
+  if (t.status === 'cancelled') {
     const from = opts.cancelledFrom;
-    return from && FLOWS[type].includes(from) && !isCompleted(from) ? from : null;
+    return from && FLOWS[t.type].includes(from) ? from : null;
   }
-  if (type === 'work' && status === 'done') return opts.startDate ? 'doing' : 'todo';
-  const flow = FLOWS[type];
-  const i = flow.indexOf(status);
-  if (i <= 0) return null;
-  const prev = flow[i - 1];
-  if (prev === 'review') return null;
-  return prev;
+  const flow = FLOWS[t.type];
+  const i = flow.indexOf(t.status);
+  return i > 0 ? flow[i - 1] : null;
 }
 
 /** 日本時間の日付（YYYY-MM-DD） */

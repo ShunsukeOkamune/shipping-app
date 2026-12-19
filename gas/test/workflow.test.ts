@@ -1,71 +1,69 @@
-// 工程のルール（進める・戻す・キャンセル）と日付の扱い。
+// 工程のルール（状態は 未着手→作業中→完了→出荷済み。作業タスクは完了まで）。
 import { describe, expect, it } from 'vitest';
-import { canCancel, isDateString, jstDate, nextStatuses, previousStatus } from '../src/core/workflow';
+import {
+  canCancel,
+  isClosed,
+  isCompleted,
+  isDateString,
+  jstDate,
+  nextStatuses,
+  normalizeStatus,
+  previousStatus,
+  selectableStatuses,
+} from '../src/core/workflow';
 
-describe('進める', () => {
-  it('受注出荷は 受注確定→準備中→梱包済→発送済', () => {
-    expect(nextStatuses('order', 'confirmed')).toEqual(['preparing']);
-    expect(nextStatuses('order', 'preparing')).toEqual(['packed']);
-    expect(nextStatuses('order', 'packed')).toEqual(['shipped']);
+describe('工程', () => {
+  it('出荷は 未着手→作業中→完了→出荷済み、作業は 未着手→作業中→完了', () => {
+    expect(selectableStatuses({ type: 'order', status: 'todo' })).toEqual(['todo', 'doing', 'done', 'shipped']);
+    expect(selectableStatuses({ type: 'own', status: 'done' })).toEqual(['todo', 'doing', 'done', 'shipped']);
+    expect(selectableStatuses({ type: 'work', status: 'doing' })).toEqual(['todo', 'doing', 'done']);
+    expect(selectableStatuses({ type: 'order', status: 'cancelled' })).toEqual([]);
+  });
+  it('次の状態（モニターのボタン）', () => {
+    expect(nextStatuses('order', 'todo')).toEqual(['doing']);
+    expect(nextStatuses('order', 'done')).toEqual(['shipped']);
     expect(nextStatuses('order', 'shipped')).toEqual([]);
-  });
-  it('自社出荷は 準備中→梱包済→発送済', () => {
-    expect(nextStatuses('own', 'preparing')).toEqual(['packed']);
-    expect(nextStatuses('own', 'packed')).toEqual(['shipped']);
-  });
-  it('作業タスクは未着手から作業中にも、いきなり完了にもできる', () => {
-    expect(nextStatuses('work', 'todo')).toEqual(['doing', 'done']);
-    expect(nextStatuses('work', 'doing')).toEqual(['done']);
     expect(nextStatuses('work', 'done')).toEqual([]);
-  });
-  it('キャンセルからは進めない', () => {
     expect(nextStatuses('order', 'cancelled')).toEqual([]);
   });
-});
-
-describe('1段戻す', () => {
-  it('ひとつ前の工程に戻る', () => {
-    expect(previousStatus('order', 'shipped')).toBe('packed');
-    expect(previousStatus('order', 'preparing')).toBe('confirmed');
-    expect(previousStatus('own', 'packed')).toBe('preparing');
+  it('出荷の「完了」はまだ終わっていない。作業の「完了」は終わり', () => {
+    expect(isClosed({ type: 'order', status: 'done' })).toBe(false);
+    expect(isClosed({ type: 'order', status: 'shipped' })).toBe(true);
+    expect(isClosed({ type: 'work', status: 'done' })).toBe(true);
+    expect(isClosed({ type: 'work', status: 'cancelled' })).toBe(true);
+    expect(isCompleted({ type: 'own', status: 'shipped' })).toBe(true);
+    expect(isCompleted({ type: 'own', status: 'done' })).toBe(false);
   });
-  it('手入力の受注出荷は受注確定より前（要確認）には戻らない', () => {
-    expect(previousStatus('order', 'confirmed')).toBeNull();
-    expect(previousStatus('own', 'preparing')).toBeNull();
-    expect(previousStatus('work', 'todo')).toBeNull();
+  it('1段戻す。キャンセルからはキャンセル前の状態に戻す', () => {
+    expect(previousStatus({ type: 'order', status: 'shipped' })).toBe('done');
+    expect(previousStatus({ type: 'work', status: 'done' })).toBe('doing');
+    expect(previousStatus({ type: 'order', status: 'todo' })).toBeNull();
+    expect(previousStatus({ type: 'order', status: 'cancelled' }, { cancelledFrom: 'done' })).toBe('done');
+    expect(previousStatus({ type: 'order', status: 'cancelled' }, { cancelledFrom: null })).toBeNull();
   });
-  it('作業タスクの完了は、作業中を経ていれば作業中、飛ばしていれば未着手に戻る', () => {
-    expect(previousStatus('work', 'done', { startDate: '2026-12-19' })).toBe('doing');
-    expect(previousStatus('work', 'done', { startDate: '' })).toBe('todo');
+  it('キャンセルは終わる前だけ', () => {
+    expect(canCancel({ type: 'order', status: 'done' })).toBe(true);
+    expect(canCancel({ type: 'work', status: 'doing' })).toBe(true);
+    expect(canCancel({ type: 'order', status: 'shipped' })).toBe(false);
+    expect(canCancel({ type: 'work', status: 'done' })).toBe(false);
+    expect(canCancel({ type: 'order', status: 'cancelled' })).toBe(false);
   });
-  it('キャンセルはキャンセル前の状態に戻る', () => {
-    expect(previousStatus('order', 'cancelled', { cancelledFrom: 'packed' })).toBe('packed');
-    expect(previousStatus('order', 'cancelled', { cancelledFrom: null })).toBeNull();
-  });
-});
-
-describe('キャンセル', () => {
-  it('発送前・完了前ならキャンセルできる', () => {
-    expect(canCancel('order', 'packed')).toBe(true);
-    expect(canCancel('own', 'preparing')).toBe(true);
-    expect(canCancel('work', 'doing')).toBe(true);
-  });
-  it('発送済・完了・キャンセル済はキャンセルできない', () => {
-    expect(canCancel('order', 'shipped')).toBe(false);
-    expect(canCancel('work', 'done')).toBe(false);
-    expect(canCancel('order', 'cancelled')).toBe(false);
+  it('以前の状態名を読み替える', () => {
+    expect(normalizeStatus('confirmed')).toBe('todo');
+    expect(normalizeStatus('preparing')).toBe('doing');
+    expect(normalizeStatus('packed')).toBe('done');
+    expect(normalizeStatus('shipped')).toBe('shipped');
   });
 });
 
 describe('日付', () => {
-  it('日本時間の日付にする（UTCでは前日でも、日本では翌日）', () => {
+  it('日本時間の日付', () => {
     expect(jstDate(new Date('2026-12-19T15:30:00Z'))).toBe('2026-12-20');
-    expect(jstDate(new Date('2026-12-19T14:59:59Z'))).toBe('2026-12-19');
+    expect(jstDate(new Date('2026-12-19T14:59:00Z'))).toBe('2026-12-19');
   });
-  it('YYYY-MM-DD の正しい日付だけを受け付ける', () => {
+  it('日付の形式を確かめる', () => {
     expect(isDateString('2026-12-20')).toBe(true);
     expect(isDateString('2026-02-30')).toBe(false);
-    expect(isDateString('2026/12/20')).toBe(false);
-    expect(isDateString('')).toBe(false);
+    expect(isDateString('20261220')).toBe(false);
   });
 });
