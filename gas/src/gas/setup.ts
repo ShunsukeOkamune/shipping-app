@@ -1,0 +1,121 @@
+// 初期設定用の関数。GASのエディタから手で実行する（docs/setup.md 参照）。
+import { createStaff } from '../handlers/admin';
+import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS, SHEETS, type SheetDef } from '../schema';
+import { createDb, gasCrypto, openSpreadsheet, PROP, props, requireProp } from './platform';
+
+/** スクリプトプロパティの初期値を入れる（PIN_PEPPER は一度作ったら変えない） */
+export function initProperties(): void {
+  const p = props();
+  if (!p.getProperty(PROP.PIN_PEPPER)) {
+    p.setProperty(PROP.PIN_PEPPER, gasCrypto.randomHex(32));
+    console.log('PIN_PEPPER を作成しました');
+  } else {
+    console.log('PIN_PEPPER はすでにあります（変更しません）');
+  }
+  if (!p.getProperty(PROP.ENV)) p.setProperty(PROP.ENV, 'dev');
+  if (!p.getProperty(PROP.SPREADSHEET_ID)) {
+    // スプレッドシートに付属するGASなら、そのスプレッドシートを自動で登録する
+    const active = SpreadsheetApp.getActiveSpreadsheet();
+    if (active) {
+      p.setProperty(PROP.SPREADSHEET_ID, active.getId());
+      console.log(`SPREADSHEET_ID に「${active.getName()}」を設定しました`);
+    } else {
+      console.log('SPREADSHEET_ID を設定してください（プロジェクトの設定 → スクリプト プロパティ）');
+    }
+  }
+}
+
+function ensureSheet(ss: GoogleAppsScript.Spreadsheet.Spreadsheet, def: SheetDef): void {
+  let sh = ss.getSheetByName(def.name);
+  const cols = Object.keys(def.columns);
+  if (!sh) {
+    sh = ss.insertSheet(def.name);
+    console.log(`シート ${def.name} を作成しました`);
+  }
+  // 見出しが足りなければ右に追加する（既存の列は消さない）
+  const lastCol = sh.getLastColumn();
+  const header = lastCol > 0 ? sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String) : [];
+  const missing = cols.filter((c) => !header.includes(c));
+  if (missing.length) {
+    sh.getRange(1, header.length + 1, 1, missing.length).setValues([missing]);
+    header.push(...missing);
+  }
+  sh.setFrozenRows(1);
+  sh.getRange(1, 1, 1, header.length).setFontWeight('bold');
+  // 文字列の列は「書式なしテキスト」にする。ID や日時が数値・日付に自動変換されるのを防ぐ
+  header.forEach((h, i) => {
+    const t = def.columns[h];
+    if (t === 's' || t === 'a') sh!.getRange(2, i + 1, sh!.getMaxRows() - 1, 1).setNumberFormat('@');
+  });
+}
+
+/** シートを作り、部門と出荷方法の初期値を入れる。何度実行しても同じ結果になる */
+export function setup(): void {
+  const ss = openSpreadsheet();
+  for (const def of Object.values(SHEETS)) ensureSheet(ss, def);
+  const sheet1 = ss.getSheetByName('シート1') || ss.getSheetByName('Sheet1');
+  if (sheet1 && sheet1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sheet1);
+
+  const db = createDb(ss);
+  for (const d of INITIAL_DEPARTMENTS) {
+    if (!db.departments.find((x) => x.id === d.id)) db.departments.insert(d);
+  }
+  for (const m of INITIAL_SHIPPING_METHODS) {
+    if (!db.shippingMethods.find((x) => x.id === m.id)) db.shippingMethods.insert(m);
+  }
+  console.log('セットアップが終わりました');
+}
+
+/**
+ * 最初の管理者を作る。担当者が1人もいないときだけ動く。
+ * スクリプトプロパティ FIRST_ADMIN_NAME に名前を入れてから実行すると、
+ * 実行ログに最初のPINが1回だけ表示される。
+ */
+export function createFirstAdmin(): void {
+  const ss = openSpreadsheet();
+  const db = createDb(ss);
+  if (db.staff.all().length > 0) {
+    console.log('担当者がすでにいるため、何もしませんでした。追加はアプリの管理画面から行ってください');
+    return;
+  }
+  const name = props().getProperty('FIRST_ADMIN_NAME');
+  if (!name) {
+    console.log('スクリプトプロパティ FIRST_ADMIN_NAME に管理者の名前を入れてから実行してください');
+    return;
+  }
+  const deps = { db, crypto: gasCrypto, now: () => new Date(), pepper: requireProp(PROP.PIN_PEPPER) };
+  const r = createStaff(deps, null, {
+    name,
+    departments: db.departments.all().map((d) => d.id),
+    role: 'admin',
+  });
+  props().deleteProperty('FIRST_ADMIN_NAME');
+  console.log(`管理者「${r.staff.name}」を作成しました。PIN: ${r.pin}（このPINでログインし、メモしたらこのログは閉じてください）`);
+}
+
+/** スプレッドシートの複製をバックアップ用フォルダに保存する（週1回のトリガーで実行） */
+export function backupSpreadsheet(): void {
+  const folderId = props().getProperty(PROP.BACKUP_FOLDER_ID);
+  if (!folderId) {
+    console.log('BACKUP_FOLDER_ID が未設定のため、バックアップしませんでした');
+    return;
+  }
+  const file = DriveApp.getFileById(requireProp(PROP.SPREADSHEET_ID));
+  const stamp = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmm');
+  file.makeCopy(`${file.getName()}_バックアップ_${stamp}`, DriveApp.getFolderById(folderId));
+  console.log('バックアップを保存しました');
+}
+
+/** 時間主導トリガーを設定する。何度実行しても重複しない */
+export function installTriggers(): void {
+  for (const t of ScriptApp.getProjectTriggers()) {
+    if (t.getHandlerFunction() === 'backupSpreadsheet') ScriptApp.deleteTrigger(t);
+  }
+  ScriptApp.newTrigger('backupSpreadsheet')
+    .timeBased()
+    .onWeekDay(ScriptApp.WeekDay.SUNDAY)
+    .atHour(3)
+    .inTimezone('Asia/Tokyo')
+    .create();
+  console.log('毎週日曜3時のバックアップを設定しました');
+}

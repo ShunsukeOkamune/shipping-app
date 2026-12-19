@@ -1,0 +1,104 @@
+# 初期設定の手順（段階1）
+
+開発用と本番用で、同じ手順を2回行う（スプレッドシートもGASも別々に作る）。まず開発用だけ作って試し、問題なければ本番用を作る。
+
+> 用語：**スクリプトプロパティ**＝GASに保存する設定値。パスワードのような秘密の値もここに置き、GitHubには入れない。
+
+## 0. 事前に必要なもの
+
+- 代表の会社ドメインのGoogleアカウント（2段階認証と再設定用の電話番号を設定済み）
+- GitHubのアカウントと、非公開リポジトリ
+- このPCに Git と Node.js（インストール済み）
+
+## 1. clasp にログインする（最初の1回だけ）
+
+clasp は、手元のプログラムをGASに送る道具。PowerShellで次を実行すると、ブラウザが開くので**会社のGoogleアカウント**でログインして許可する。
+
+```powershell
+cd C:\dev\shipping-app\gas
+npx clasp login
+```
+
+あわせて https://script.google.com/home/usersettings を開き、「Google Apps Script API」を**オン**にする（clasp が動くために必要）。
+
+## 2. スプレッドシートとGASプロジェクトを作り、プログラムを送る
+
+次のコマンドで、会社のドライブに「出荷管理（開発用）」のスプレッドシートと、それに付属するGASが同時にできる。
+
+```powershell
+cd C:\dev\shipping-app\gas
+npm run build
+npx clasp create --type sheets --title "出荷管理（開発用）" --rootDir dist
+```
+
+できた `.clasp.json` の名前を `.clasp.dev.json` に変える（本番用なら `.clasp.prod.json`）。
+
+```powershell
+npm run push:dev
+```
+
+- スプレッドシートはスタッフには共有しない（奥さまだけ編集者として共有する）。
+- バックアップ用のフォルダをドライブに作り、URLの `/folders/` の後ろの文字列（**フォルダID**）をメモする。
+
+## 3. スクリプトプロパティを設定し、初期設定の関数を実行する
+
+1. https://script.google.com で「出荷管理（開発用）」を開く（スプレッドシートの「拡張機能」→「Apps Script」からでも開ける）。
+2. 左の歯車（プロジェクトの設定）→ 一番下の「スクリプト プロパティ」で次を追加する。`SPREADSHEET_ID` は `initProperties` が自動で入れる。
+
+| プロパティ | 値 |
+| --- | --- |
+| `BACKUP_FOLDER_ID` | 手順2のフォルダID（後からでもよい） |
+| `ENV` | 開発用は `dev`、本番用は `prod` |
+| `FIRST_ADMIN_NAME` | 最初の管理者の名前（例：岡宗 俊介） |
+
+3. エディタに戻り、上の関数の選択欄で次の順に選んで「実行」する。初回は許可を求められるので、会社のアカウントで許可する。
+   1. `initProperties`（PINの暗号化用の鍵 `PIN_PEPPER` を自動で作る。**この値は後から変えない**。変えると全員のPINが使えなくなる）
+   2. `setup`（シートと、部門・出荷方法の初期値を作る）
+   3. `createFirstAdmin`（最初の管理者を作る。**実行ログにPINが1回だけ表示される**のでメモする）
+   4. `installTriggers`（毎週日曜3時のバックアップを設定する）
+
+## 4. Webアプリとして公開する
+
+1. エディタ右上の「デプロイ」→「新しいデプロイ」。
+2. 種類は「ウェブアプリ」。
+   - 次のユーザーとして実行：**自分**
+   - アクセスできるユーザー：**全員**
+3. 「デプロイ」を押し、表示された **ウェブアプリのURL**（`https://script.google.com/macros/s/…/exec`）をメモする。
+4. ブラウザでそのURLを開き、`{"ok":true,…}` と表示されれば成功。
+
+> プログラムを直したあとは、`npm run push:dev` のあと「デプロイを管理」→ 鉛筆マーク → バージョン「新しいバージョン」で更新する。URLは変わらない。
+
+## 5. 画面を手元で試す
+
+`web/.env.local` を作り、次の1行を書く（URLは手順4のもの）。
+
+```
+VITE_API_URL=https://script.google.com/macros/s/…/exec
+```
+
+```powershell
+cd C:\dev\shipping-app
+npm run dev -w web
+```
+
+表示された `http://localhost:5173` を開く。`VITE_API_URL=mock` にすると、GASなしで画面だけ試せる（データはそのブラウザの中だけ）。
+
+## 6. GitHub につなぎ、GitHub Pages で公開する
+
+1. GitHubで非公開リポジトリを作る（例：`shipping-app`）。READMEなどは追加しない。
+2. 手元からつなぐ（URLは作ったリポジトリのもの）。作業用のブランチ（例：`stage1/foundation`）は、確認が終わってから main に取り込む。この作業はClaude Codeに頼んでもよい。
+
+```powershell
+cd C:\dev\shipping-app
+git remote add origin https://github.com/アカウント名/shipping-app.git
+git push -u origin main
+```
+
+3. リポジトリの **Settings → Pages** で、Source を **GitHub Actions** にする。
+   - 非公開リポジトリで GitHub Pages を使うには、GitHub の有料プラン（Pro など）が必要。無料のままにする場合はリポジトリを公開にするか、別の公開方法を検討する（コードに秘密の値は入っていない）。
+4. **Settings → Secrets and variables → Actions → Variables** で、`API_URL` に**本番用**のウェブアプリのURLを入れる。
+5. **Actions** タブで「画面をGitHub Pagesに公開」を実行する。終わると `https://アカウント名.github.io/shipping-app/` で開ける。
+
+## 7. スマホで確認する
+
+`docs/test-checklist-stage1.md` の確認表に沿って試す。

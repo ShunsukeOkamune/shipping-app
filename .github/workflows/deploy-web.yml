@@ -1,0 +1,58 @@
+# 画面（web/）を GitHub Pages に自動で公開する。
+# main ブランチに web/ の変更が入ると動く。手動でも実行できる（Actions タブ → Run workflow）。
+# GAS の URL はリポジトリの Settings → Secrets and variables → Actions → Variables の
+# API_URL（本番用の /exec の URL）に入れておく。
+name: 画面をGitHub Pagesに公開
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: GASのロジックのテスト
+        run: npm test
+      - name: 画面のビルド
+        run: npm run build -w web
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+      - name: APIのURLが入っているか確認
+        run: |
+          if [ -z "${{ vars.API_URL }}" ]; then
+            echo "::error::リポジトリの変数 API_URL が設定されていません（docs/setup.md 参照）"
+            exit 1
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

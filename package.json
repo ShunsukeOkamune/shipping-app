@@ -1,0 +1,14 @@
+{
+  "name": "shipping-app",
+  "private": true,
+  "description": "株式会社岡宗農園 出荷タスク管理アプリ",
+  "workspaces": [
+    "gas",
+    "web"
+  ],
+  "scripts": {
+    "test": "npm run test -w gas",
+    "build": "npm run build -w gas && npm run build -w web",
+    "typecheck": "npm run typecheck -w gas && npm run typecheck -w web"
+  }
+}
