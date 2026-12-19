@@ -2,7 +2,7 @@
 import { apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
 import './styles.css';
 import { loadCachedMe, loadMasters, saveMe, state } from './state';
-import { h, mount, toast } from './ui';
+import { confirmDialog, h, mount, toast } from './ui';
 import { renderAdmin } from './views/admin';
 import { renderHome } from './views/home';
 import { renderLogin } from './views/login';
@@ -35,6 +35,9 @@ function shell(active: string): HTMLElement {
           {
             class: 'nav-link as-button',
             onclick: async () => {
+              // 意図せず押したときのため、確認してからログアウトする
+              const ok = await confirmDialog('ログアウトしますか？\n次に使うときは、もう一度PINを入力します。', 'ログアウトする');
+              if (!ok) return;
               try {
                 await call('auth.logout', undefined, { write: true });
               } catch {

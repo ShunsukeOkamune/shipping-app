@@ -234,6 +234,20 @@ p {
   border-radius: var(--radius);
 }
 
+.pin-toggle {
+  display: block;
+  margin: 6px 0 0 auto;
+  min-height: 40px;
+  padding: 6px 4px;
+  border: none;
+  background: none;
+  color: var(--green);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .pin-input:focus,
 input:focus,
 select:focus {
@@ -359,6 +373,7 @@ details.inactive summary {
 
 .dialog-msg {
   font-size: 1.05rem;
+  white-space: pre-line;
 }
 
 .dialog-actions {

@@ -41,6 +41,23 @@ export async function renderLogin(root: HTMLElement, onDone: () => void): Promis
     placeholder: '••••',
     'aria-label': 'PIN',
   });
+  // 入力中のPINを数字で見られるようにする切り替え（初期は隠す）
+  const pinToggle = h(
+    'button',
+    {
+      type: 'button',
+      class: 'pin-toggle',
+      'aria-pressed': 'false',
+      onclick: () => {
+        const show = pinInput.type === 'password';
+        pinInput.type = show ? 'text' : 'password';
+        pinToggle.textContent = show ? 'PINを隠す' : 'PINを表示';
+        pinToggle.setAttribute('aria-pressed', String(show));
+        pinInput.focus();
+      },
+    },
+    'PINを表示',
+  );
   const submit = h('button', { type: 'submit', class: 'btn primary block big' }, 'ログイン');
   const message = h('p', { class: 'error-text', role: 'alert' });
 
@@ -101,6 +118,7 @@ export async function renderLogin(root: HTMLElement, onDone: () => void): Promis
     list.length ? nameGrid : h('p', { class: 'muted' }, '担当者が登録されていません。管理者に連絡してください。'),
     h('h2', { class: 'section-title' }, '2. PINを入力'),
     pinInput,
+    pinToggle,
     message,
     submit,
   );
