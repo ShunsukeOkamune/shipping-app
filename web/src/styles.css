@@ -1211,3 +1211,159 @@ body.monitor-mode .status-bar.big .seg {
 .items-edit.pack-required .item-cell.spare {
   display: none;
 }
+
+/* ===== 現場モニター：カードを詰めて件数を増やし、状態ボタンを右に置く（2026-12-20） ===== */
+.mon-list {
+  padding: 10px 16px;
+}
+
+.mon-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+}
+
+.mon-card-top {
+  margin-bottom: 2px;
+}
+
+.mon-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 0 0 2px;
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+.mon-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mon-tag {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--green-dark);
+  color: #fff;
+  font-size: 0.75em;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.mon-items {
+  list-style: none;
+  padding-left: 0;
+  font-size: 1.35rem;
+  line-height: 1.35;
+}
+
+.mon-meta {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+}
+
+/* 状態ボタンはカードの右側に横並び */
+.monitor .mon-card > .status-bar.big {
+  flex: 0 0 auto;
+  width: 440px;
+  margin-top: 0;
+}
+
+body.monitor-mode .mon-card > .status-bar.big .seg {
+  min-height: 72px;
+  font-size: 1.3rem;
+}
+
+.mon-side {
+  flex: 0 0 auto;
+}
+
+.mon-cols {
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+/* 横に2枚ずつ並べる */
+.mon-list.two-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+  align-content: start;
+}
+
+.mon-list.two-cols > .mon-closed-title,
+.mon-list.two-cols > .mon-empty,
+.mon-list.two-cols > .mon-closed {
+  grid-column: 1 / -1;
+}
+
+.mon-list.two-cols > .mon-closed {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+}
+
+.mon-list.two-cols .mon-card {
+  gap: 10px;
+}
+
+.mon-list.two-cols .mon-title {
+  font-size: 1.35rem;
+  gap: 2px 14px;
+}
+
+.mon-list.two-cols .mon-items {
+  font-size: 1.15rem;
+}
+
+/* 2列のときは幅が足りないので、右側のボタンを2段×2つに */
+.monitor .mon-list.two-cols .mon-card > .status-bar.big {
+  width: 220px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+body.monitor-mode .mon-list.two-cols .mon-card > .status-bar.big .seg {
+  min-height: 52px;
+  font-size: 1.1rem;
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+}
+
+.mon-list.two-cols .status-bar.big .seg:nth-child(odd) { border-left: 0; }
+.mon-list.two-cols .status-bar.big .seg:nth-child(-n + 2) { border-top: 0; }
+
+.mon-closed .mon-card {
+  padding: 6px 12px;
+}
+
+.mon-closed .mon-title {
+  font-size: 1.2rem;
+}
+
+body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
+  min-height: 44px;
+  font-size: 1rem;
+}
+
+/* 縦長の小さい画面（スマホ）ではボタンを下に回す */
+@media (max-width: 700px) {
+  .monitor .mon-card > .status-bar.big,
+  .monitor .mon-list.two-cols .mon-card > .status-bar.big { width: 100%; }
+  .mon-list.two-cols { grid-template-columns: 1fr; }
+  .mon-list.two-cols > .mon-closed { grid-template-columns: 1fr; }
+}

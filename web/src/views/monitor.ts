@@ -11,7 +11,6 @@ import {
   replaceTask,
   statusBar,
   statusPill,
-  taskHeading,
   typeBadge,
   type TaskList,
   type TaskView,
@@ -20,6 +19,7 @@ import { confirmDialog, h, mount } from '../ui';
 
 const DEVICE_KEY = 'shipping.monitorDevice';
 const REFRESH_MS = 60_000;
+const COLS_KEY = 'shipping.monitorCols';
 
 interface MonitorDevice {
   id: string;
@@ -95,6 +95,21 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   const clock = h('span', { class: 'mon-clock' });
   const dateEl = h('span', { class: 'mon-date' });
   const list = h('div', { class: 'mon-list' });
+
+  // カードを1列で並べるか、横に2枚ずつ並べるか（端末ごとに覚える。横置きの画面で件数を稼ぐため）
+  let cols = localStorage.getItem(COLS_KEY) === '2' ? 2 : 1;
+  const colsBtn = h('button', { type: 'button', class: 'mon-cols' }) as HTMLButtonElement;
+  function applyCols() {
+    list.classList.toggle('two-cols', cols === 2);
+    colsBtn.textContent = cols === 2 ? '並び：2列' : '並び：1列';
+    colsBtn.setAttribute('aria-label', `カードの並び方（今は${cols}列。押すと切り替え）`);
+  }
+  colsBtn.addEventListener('click', () => {
+    cols = cols === 2 ? 1 : 2;
+    localStorage.setItem(COLS_KEY, String(cols));
+    applyCols();
+  });
+  applyCols();
   const status = h('span', { class: 'mon-status' });
   mount(
     root,
@@ -105,6 +120,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         'header',
         { class: 'mon-head' },
         h('span', { class: 'mon-dept' }, `${deptName(device.department)}　本日の出荷・作業`),
+        colsBtn,
         dateEl,
         clock,
       ),
@@ -184,27 +200,39 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     }
   }
 
+  /** 1行目：取引先（注）・送り先名（納）・出荷方法を同じ大きさで横に並べる */
+  function headline(t: TaskView): HTMLElement {
+    const part = (tag: string | null, text: string) =>
+      h('span', { class: 'mon-part' }, tag ? h('span', { class: 'mon-tag' }, tag) : null, text);
+    return h(
+      'h3',
+      { class: 'mon-title' },
+      t.type === 'order' ? part('注', t.customerName) : part(null, t.title),
+      t.shipToName ? part('納', t.shipToName) : null,
+      t.shippingMethod ? part(null, methodName(t.shippingMethod)) : null,
+    );
+  }
+
   function card(t: TaskView): HTMLElement {
     const late = t.shipDate < today && !isClosed(t);
     const packages = t.items.reduce((n, i) => n + (i.packageCount || 0), 0);
+    const meta = [packages ? `梱包 計${packages}` : '', t.fieldNote].filter(Boolean).join('　');
     return h(
       'article',
       { class: `mon-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}` },
       h(
         'div',
         { class: 'mon-card-main' },
-        h('div', { class: 'mon-card-top' }, typeBadge(t.type), late ? h('span', { class: 'badge warn' }, `${fmtDate(t.shipDate)}の分（遅れ）`) : null, statusPill(t.status)),
-        h('h3', { class: 'mon-title' }, taskHeading(t)),
+        t.type !== 'order' || late
+          ? h('div', { class: 'mon-card-top' }, t.type !== 'order' ? typeBadge(t.type) : null, late ? h('span', { class: 'badge warn' }, `${fmtDate(t.shipDate)}の分（遅れ）`) : null)
+          : null,
+        headline(t),
+        // 品目は1つずつ改行する
         t.items.length ? h('ul', { class: 'mon-items' }, t.items.map((i) => h('li', {}, itemText(i)))) : null,
-        h(
-          'p',
-          { class: 'mon-meta' },
-          [t.shipToName ? `送り先：${t.shipToName}` : '', t.shippingMethod ? methodName(t.shippingMethod) : '', packages ? `梱包 計${packages}` : '', t.fieldNote]
-            .filter(Boolean)
-            .join('　'),
-        ),
-        statusBar(t, onChanged, { big: true, confirm: true }),
+        meta ? h('p', { class: 'mon-meta' }, meta) : null,
       ),
+      // 状態のボタンはカードの右側に置く
+      statusBar(t, onChanged, { big: true, confirm: true }) ?? h('div', { class: 'mon-side' }, statusPill(t.status)),
     );
   }
 
