@@ -1,6 +1,6 @@
 // 管理：担当者の追加・変更・無効化・PIN再発行。
 import { ApiError, call, type StaffPublic } from '../api';
-import { deptName, loadMasters, state } from '../state';
+import { deptName, invalidateMasters, loadMasters, state } from '../state';
 import { busy, confirmDialog, h, mount, ROLE_LABELS, showPinDialog, toast } from '../ui';
 import { devicesSection, methodsSection } from './adminExtra';
 
@@ -171,7 +171,7 @@ function openForm(_root: HTMLElement, s: StaffPublic | null, reload: () => void)
               close();
               await showPinDialog(r.staff.name, r.pin);
             }
-            state.masters = null;
+            invalidateMasters();
             reload();
           } catch (e) {
             message.textContent = errMsg(e);

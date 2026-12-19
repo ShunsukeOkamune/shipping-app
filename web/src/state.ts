@@ -1,6 +1,6 @@
 // ログイン中の担当者と、画面の候補を覚えておく。
 import { call, type Masters, type StaffPublic } from './api';
-import { clearCache, getCached, setCached } from './cache';
+import { clearCache, getCached, removeCached, setCached } from './cache';
 
 export const state: { me: StaffPublic | null; masters: Masters | null } = {
   me: null,
@@ -31,6 +31,12 @@ export async function loadMasters(): Promise<Masters> {
   state.masters = await call<Masters>('masters.get');
   setCached('masters', state.masters);
   return state.masters;
+}
+
+/** 管理画面で候補を変えたときに呼ぶ。端末に覚えた古い候補も捨て、次の画面で読み直させる */
+export function invalidateMasters(): void {
+  state.masters = null;
+  removeCached('masters');
 }
 
 /** 端末に覚えている候補。なければ null */

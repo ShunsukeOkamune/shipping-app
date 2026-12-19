@@ -4,7 +4,7 @@ import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { getCached } from '../cache';
 import { cacheDetail, type Detail } from './detail';
-import { state } from '../state';
+import { loadMasters, state } from '../state';
 import { CHANNEL_LABELS, TYPE_LABELS, type TaskItem, type TaskType, type TaskView } from '../tasks';
 import { busy, h, mount, toast } from '../ui';
 
@@ -72,7 +72,7 @@ function dateInput(name: string, value = ''): HTMLInputElement {
 }
 
 function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): void {
-  const masters = state.masters;
+  let masters = state.masters;
   const me = state.me!;
   const shipping = type !== 'work';
   const today = jstDate(new Date());
@@ -91,15 +91,19 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
   const shipDate = dateInput('shipDate', task?.shipDate ?? today);
   const orderDate = dateInput('orderDate', task?.orderDate ?? (task ? '' : today));
   const deliveryDate = dateInput('deliveryDate', task?.deliveryDate ?? '');
-  const method = h(
-    'select',
-    { name: 'shippingMethod' },
-    h('option', { value: '' }, '（未定）'),
-    // 使わなくなった出荷方法は、すでにその方法になっているタスクのときだけ出す
-    (masters?.shippingMethods ?? [])
-      .filter((m) => m.active || m.id === task?.shippingMethod)
-      .map((m) => h('option', { value: m.id, selected: task?.shippingMethod === m.id }, m.name)),
-  ) as HTMLSelectElement;
+  const method = h('select', { name: 'shippingMethod' }) as HTMLSelectElement;
+  function drawMethods() {
+    const selected = method.value || task?.shippingMethod || '';
+    mount(
+      method,
+      h('option', { value: '' }, '（未定）'),
+      // 使わなくなった出荷方法は、すでにその方法になっているタスクのときだけ出す
+      ...(masters?.shippingMethods ?? [])
+        .filter((m) => m.active || m.id === task?.shippingMethod)
+        .map((m) => h('option', { value: m.id, selected: selected === m.id }, m.name)),
+    );
+  }
+  drawMethods();
   const channel = h(
     'select',
     { name: 'channel' },
@@ -128,6 +132,20 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
   }
   department.addEventListener('change', drawAssignees);
   drawAssignees();
+
+  // 候補は端末に覚えたものですぐ出しているので、裏で最新を読み、変わっていれば出荷方法と担当者を差し替える
+  // （別の端末の管理画面で出荷方法や担当者を変えたときのため。入力中の選択は残す）
+  const before = JSON.stringify(masters);
+  loadMasters()
+    .then((m) => {
+      if (!main.isConnected || JSON.stringify(m) === before) return;
+      masters = m;
+      drawMethods();
+      drawAssignees();
+    })
+    .catch(() => {
+      // 読めなければ覚えている候補のまま
+    });
 
   // 品目（複数行）。1行＝品名／入り量・単位・数量／梱包数（・予備）
   // 例：ミカン 5 kg × 10 、梱包 5 →「ミカン 5kg×10（5梱包）」

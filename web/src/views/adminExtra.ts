@@ -1,6 +1,6 @@
 // 管理：現場モニター端末と出荷方法。
 import { ApiError, call } from '../api';
-import { deptName, state } from '../state';
+import { deptName, invalidateMasters, state } from '../state';
 import { busy, confirmDialog, h, mount, toast } from '../ui';
 
 interface DeviceRow {
@@ -183,7 +183,7 @@ function deviceRow(d: DeviceRow, reload: () => void): HTMLElement {
 export function methodsSection(): HTMLElement {
   const box = h('section', { class: 'admin-section' }, h('p', { class: 'muted' }, '読み込み中…'));
   const reload = () => {
-    state.masters = null; // 登録画面の候補も読み直す
+    invalidateMasters(); // 登録画面の候補も読み直す
     void draw();
   };
 

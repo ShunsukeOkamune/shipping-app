@@ -19,6 +19,10 @@ export function setCached(key: string, value: unknown): void {
   }
 }
 
+export function removeCached(key: string): void {
+  localStorage.removeItem(PREFIX + key);
+}
+
 /** ログアウト・ログイン時に消す（別の人の内容を出さないため） */
 export function clearCache(): void {
   for (let i = localStorage.length - 1; i >= 0; i--) {
