@@ -138,6 +138,7 @@ export function setupCalendar(): void {
 export function resyncCalendar(): void {
   const r = syncAllTasks(createDb(openSpreadsheet()));
   console.log(`カレンダーに反映しました（新しく載せた ${r.created}件・載せ直した ${r.updated}件・外した ${r.removed}件）`);
+  if (r.failed.length) console.log(`反映できなかったタスク：${r.failed.join('、')}`);
 }
 
 /** 時間主導トリガーを設定する。何度実行しても重複しない */

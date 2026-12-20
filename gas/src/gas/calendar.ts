@@ -89,7 +89,10 @@ export function createCalendarHooks(db: Db): TaskHooks | undefined {
  * すべてのタスクをカレンダーに合わせ直す（最初の設定時や、予定を手で消してしまったとき用）。
  * 終わってから期間が経ったものは対象外（sinceDays 日より前の予定日）。
  */
-export function syncAllTasks(db: Db, sinceDays = 60): { created: number; updated: number; removed: number } {
+export function syncAllTasks(
+  db: Db,
+  sinceDays = 60,
+): { created: number; updated: number; removed: number; failed: string[] } {
   const cal = openCalendar();
   if (!cal) throw new Error('CALENDAR_ID が設定されていません。先に setupCalendar を実行してください');
   const ctx = eventContext(db);
@@ -100,11 +103,18 @@ export function syncAllTasks(db: Db, sinceDays = 60): { created: number; updated
     if (l) l.push(it);
     else itemMap.set(it.taskId, [it]);
   }
-  const r = { created: 0, updated: 0, removed: 0 };
+  const r = { created: 0, updated: 0, removed: 0, failed: [] as string[] };
   for (const raw of db.tasks.all()) {
     if (raw.shipDate && raw.shipDate < since) continue;
     const task = { ...raw, status: normalizeStatus(raw.status) };
-    const id = syncOne(cal, ctx, task, itemMap.get(task.id) ?? []);
+    let id: string;
+    try {
+      id = syncOne(cal, ctx, task, itemMap.get(task.id) ?? []);
+    } catch (e) {
+      // 1件の失敗で全体を止めない
+      r.failed.push(`${task.id}（${e instanceof Error ? e.message : String(e)}）`);
+      continue;
+    }
     if (id !== raw.calendarEventId) {
       db.tasks.update(task.id, { calendarEventId: id });
       if (!id) r.removed++;

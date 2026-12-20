@@ -17,7 +17,7 @@ function toCell(v: unknown, t: ColType): string | number | boolean {
   }
 }
 
-function fromCell(v: unknown, t: ColType): unknown {
+function fromCell(v: unknown, t: ColType, name: string): unknown {
   switch (t) {
     case 'a':
       return v === '' || v === null || v === undefined
@@ -31,8 +31,12 @@ function fromCell(v: unknown, t: ColType): unknown {
     case 'n':
       return v === '' ? 0 : Number(v);
     default:
-      // 日付が自動で Date に変換された場合も文字列に戻す
-      return v instanceof Date ? v.toISOString() : v === null || v === undefined ? '' : String(v);
+      // 日付が自動で Date に変換された場合も文字列に戻す。
+      // 日付だけの列（shipDate など、名前が Date で終わる列）は YYYY-MM-DD（日本時間）に戻す
+      if (v instanceof Date) {
+        return /Date$/.test(name) ? Utilities.formatDate(v, 'Asia/Tokyo', 'yyyy-MM-dd') : v.toISOString();
+      }
+      return v === null || v === undefined ? '' : String(v);
   }
 }
 
@@ -63,7 +67,7 @@ export class SheetTable<T extends object> implements Table<T> {
       const o: Record<string, unknown> = {};
       header.forEach((h, i) => {
         const t = this.def.columns[h];
-        if (t) o[h] = fromCell(r[i], t);
+        if (t) o[h] = fromCell(r[i], t, h);
       });
       return o as T;
     });
@@ -100,6 +104,15 @@ export class SheetTable<T extends object> implements Table<T> {
     });
   }
 
+  /** 書き込む範囲の文字列の列を「書式なしテキスト」にする（日付などに自動変換されないように） */
+  private textFormats(header: string[], count: number): string[][] {
+    const row = header.map((h) => {
+      const t = this.def.columns[h];
+      return t === 's' || t === 'a' ? '@' : 'General';
+    });
+    return Array.from({ length: count }, () => row);
+  }
+
   all(): T[] {
     return this.load().slice();
   }
@@ -118,7 +131,9 @@ export class SheetTable<T extends object> implements Table<T> {
     const header = this.header();
     const sh = this.sheet();
     // 見出しの行 + 今ある行の次から書く（appendRow を何度も呼ぶより速い）
-    sh.getRange(rows.length + 2, 1, list.length, header.length).setValues(list.map((r) => this.toRow(r, header)));
+    sh.getRange(rows.length + 2, 1, list.length, header.length)
+      .setNumberFormats(this.textFormats(header, list.length))
+      .setValues(list.map((r) => this.toRow(r, header)));
     rows.push(...list);
   }
 
@@ -131,6 +146,7 @@ export class SheetTable<T extends object> implements Table<T> {
     const header = this.header();
     this.sheet()
       .getRange(i + 2, 1, 1, header.length)
+      .setNumberFormats(this.textFormats(header, 1))
       .setValues([this.toRow(next, header)]);
     rows[i] = next;
     return true;

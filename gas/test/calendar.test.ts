@@ -96,6 +96,12 @@ describe('eventSpec', () => {
     expect(eventSpec(task({ status: 'cancelled' }), [item()], ctx)).toBeNull();
   });
 
+  it('日付の形が正しくないものは載せない', () => {
+    expect(eventSpec(task({ shipDate: '2026-12-23T15:00:00.000Z' }), [], ctx)).toBeNull();
+    const w = task({ type: 'work', title: '剪定', status: 'doing', startDate: 'Sun Dec 20 2026' });
+    expect(eventSpec(w, [], ctx)!.start).toBe('2026-12-24');
+  });
+
   it('アプリのURLがなければリンクを入れない', () => {
     expect(eventSpec(task(), [], { ...ctx, appUrl: '' })!.description).not.toContain('#/task/');
   });

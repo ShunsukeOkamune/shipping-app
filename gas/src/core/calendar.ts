@@ -1,6 +1,6 @@
 // 共有カレンダー「出荷予定」に載せる予定の中身を決める。GASに依存しない（docs/handoff.md 9章）。
 import type { Task, TaskItem } from './types';
-import { isClosed, STATUS_LABELS, TYPE_LABELS } from './workflow';
+import { isClosed, isDateString, STATUS_LABELS, TYPE_LABELS } from './workflow';
 
 export interface EventSpec {
   title: string;
@@ -43,7 +43,7 @@ export function taskUrl(appUrl: string, id: string): string {
  * - 説明欄：状態・送り先名・出荷方法・品目・担当・詳細画面へのリンク。金額・住所・電話は載せない
  */
 export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): EventSpec | null {
-  if (task.status === 'cancelled' || !task.shipDate) return null;
+  if (task.status === 'cancelled' || !isDateString(task.shipDate)) return null;
 
   const type = task.type === 'order' ? '' : `［${TYPE_LABELS[task.type]}］`;
   const dept = `［${ctx.departmentName(task.department) || task.department}］`;
@@ -54,7 +54,7 @@ export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): Eve
   const title = `${done}${type}${dept}${head}${first ? ` ${first}` : ''}${more}`.trim();
 
   let start = task.shipDate;
-  if (task.type === 'work' && task.status !== 'todo' && task.startDate && task.startDate < task.shipDate) {
+  if (task.type === 'work' && task.status !== 'todo' && isDateString(task.startDate) && task.startDate < task.shipDate) {
     start = task.startDate;
   }
 
