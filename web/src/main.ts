@@ -5,6 +5,23 @@ import './styles.css';
 
 // 開発用の画面は、タブやホーム画面の名前でも分かるようにする
 if (IS_DEV_SCREEN) document.title = '出荷管理（開発用）';
+
+/**
+ * 現場モニターのときは、タブの名前・ホーム画面に追加したときの名前とアイコンを「出荷モニター」にする
+ * （2026-12-21 岡宗さんの指示。担当者用の「出荷管理」と見分けるため）
+ */
+let monitorBranded = false;
+function brandAsMonitor(): void {
+  if (monitorBranded) return;
+  monitorBranded = true;
+  const name = IS_DEV_SCREEN ? '出荷モニター（開発用）' : '出荷モニター';
+  document.title = name;
+  const set = (selector: string, attr: string, value: string) => document.querySelector(selector)?.setAttribute(attr, value);
+  set('meta[name="apple-mobile-web-app-title"]', 'content', IS_DEV_SCREEN ? '出荷モニター 開発' : name);
+  set('link[rel="manifest"]', 'href', './manifest-monitor.webmanifest');
+  set('link[rel="icon"]', 'href', './icons/monitor-192.png');
+  set('link[rel="apple-touch-icon"]', 'href', './icons/monitor-apple-touch-icon.png');
+}
 import { loadCachedMasters, loadCachedMe, loadMasters, saveMe, state } from './state';
 import { confirmDialog, h, mount, toast } from './ui';
 import { renderAdmin } from './views/admin';
@@ -91,6 +108,7 @@ async function route(): Promise<void> {
 
   // 現場モニター（鍵入りのURLで開いた端末）
   if (hash.startsWith('#/monitor') || isMonitorDevice()) {
+    brandAsMonitor();
     cleanup = await renderMonitor(app, hash);
     return;
   }

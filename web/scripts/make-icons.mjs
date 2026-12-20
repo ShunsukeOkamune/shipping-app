@@ -70,7 +70,26 @@ function draw(scale) {
   };
 }
 
+// 現場モニター用：緑の背景に、白いモニター（画面の枠と台）と、画面の中のチェックマーク（2026-12-21 岡宗さんの指示）
+function drawMonitor(scale) {
+  return (u, v) => {
+    const x = (u - 0.5) / scale + 0.5;
+    const y = (v - 0.5) / scale + 0.5;
+    const inScreen = x > 0.14 && x < 0.86 && y > 0.18 && y < 0.68;
+    const inInner = x > 0.2 && x < 0.8 && y > 0.24 && y < 0.62;
+    const neck = x > 0.46 && x < 0.54 && y >= 0.68 && y < 0.77;
+    const base = x > 0.3 && x < 0.7 && y >= 0.77 && y < 0.82;
+    const check =
+      distToSeg(x, y, 0.37, 0.43, 0.47, 0.53) < 0.04 || distToSeg(x, y, 0.47, 0.53, 0.64, 0.34) < 0.04;
+    return (inScreen && !inInner) || neck || base || check ? WHITE : GREEN;
+  };
+}
+
 mkdirSync('public/icons', { recursive: true });
+writeFileSync('public/icons/monitor-192.png', png(192, drawMonitor(1)));
+writeFileSync('public/icons/monitor-512.png', png(512, drawMonitor(1)));
+writeFileSync('public/icons/monitor-apple-touch-icon.png', png(180, drawMonitor(1)));
+writeFileSync('public/icons/monitor-maskable-512.png', png(512, drawMonitor(0.75)));
 writeFileSync('public/icons/icon-192.png', png(192, draw(1)));
 writeFileSync('public/icons/icon-512.png', png(512, draw(1)));
 writeFileSync('public/icons/apple-touch-icon.png', png(180, draw(1)));

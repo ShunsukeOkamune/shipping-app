@@ -1,0 +1,17 @@
+{
+  "name": "出荷モニター",
+  "short_name": "出荷モニター",
+  "description": "岡宗農園の現場モニター（選果場・店舗に置く端末用）",
+  "lang": "ja",
+  "start_url": "./#/monitor",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#2e7d32",
+  "icons": [
+    { "src": "icons/monitor-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/monitor-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/monitor-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
