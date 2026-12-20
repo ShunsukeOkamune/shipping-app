@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>出荷管理アプリのしくみ</title>
+<meta name="claude:search" content="出荷・作業タスク管理アプリの構造を図で説明するページ。スマホ・現場モニターから画面、GAS、スプレッドシート、カレンダーへデータが流れる図、修正が届くまでの経路の図、プログラム・データ・秘密の値の置き場所、触ってよい所と触らない方がよい所を信号の色で分けた表がある。システム構成図・運用マニュアルにあたる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Noto+Serif+JP:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf3);--sub:light-dark(#5b5f6b,#a4a8b8);--line:light-dark(#d7d9e0,#2c2f45);--panel:light-dark(#f3f4f7,#161828);--acc:light-dark(#1d2bd8,#8d97ff);--accbg:light-dark(#eceefe,#1a1d44);--dev:light-dark(#9a7300,#f0c64a);--devbg:light-dark(#fff8df,#2a2410);--ok:light-dark(#1d7a3a,#6fd08f);--okbg:light-dark(#e7f6ec,#11261a);--warn:light-dark(#a15c00,#ffb54d);--warnbg:light-dark(#fff1de,#2b1e0c);--no:light-dark(#b3261e,#ff8a80);--nobg:light-dark(#fde8e6,#2e1313)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Noto Serif JP",serif;line-height:1.2;margin:0 0 12px}
+h1{font-size:clamp(30px,4.6vw,46px)}
+h2{font-size:clamp(24px,3vw,32px);margin-top:4px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:17px;color:var(--sub)}
+.nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.nav a{padding:8px 14px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;font-size:15px}
+.nav a:hover{border-color:var(--acc);color:var(--acc)}
+.answer{margin-top:22px;padding:16px 18px;border-left:5px solid var(--acc);background:var(--accbg);border-radius:6px;max-width:860px}
+.answer strong{color:var(--acc)}
+section{border-top:1px solid var(--line)}
+figure{margin:18px 0 0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.scroll svg{display:block;width:100%;min-width:760px;height:auto}
+figcaption{margin-top:10px;color:var(--sub);font-size:15px;max-width:80ch}
+.hint{font-size:13px;color:var(--sub);margin-top:4px}
+@media(min-width:780px){.hint{display:none}}
+.points{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:18px}
+.points div{background:var(--panel);border-radius:8px;padding:14px 16px}
+.points b{display:block;margin-bottom:4px}
+.places{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin-top:18px}
+.place{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:var(--bg)}
+.place .where{font-size:14px;color:var(--sub);margin-bottom:8px}
+.place ul{margin:0;padding-left:1.2em}
+.place li{margin:2px 0}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.lights{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px;margin-top:18px}
+.light{border-radius:10px;padding:16px 18px}
+.light h3{display:flex;align-items:center;gap:10px;font-size:19px}
+.light h3 i{width:18px;height:18px;border-radius:50%;display:inline-block;flex:none}
+.light ul{margin:8px 0 0;padding-left:1.2em}
+.light li{margin:6px 0}
+.light li span{display:block;font-size:14px;color:var(--sub)}
+.ok{background:var(--okbg)}.ok h3{color:var(--ok)}.ok i{background:var(--ok)}
+.warn{background:var(--warnbg)}.warn h3{color:var(--warn)}.warn i{background:var(--warn)}
+.no{background:var(--nobg)}.no h3{color:var(--no)}.no i{background:var(--no)}
+footer{color:var(--sub);font-size:14px}
+/* 図の色 */
+svg text{font-family:"Noto Sans JP",system-ui,sans-serif;fill:currentColor}
+svg .t{font-size:15px;font-weight:700}
+svg .s{font-size:13px;fill:var(--sub)}
+svg .lab{font-size:13px;fill:var(--sub)}
+svg .box{fill:var(--bg);stroke:currentColor;stroke-width:1.5}
+svg .prod{fill:var(--accbg);stroke:var(--acc);stroke-width:1.5}
+svg .devb{fill:var(--devbg);stroke:var(--dev);stroke-width:1.5;stroke-dasharray:6 4}
+svg .lane{fill:var(--accbg);opacity:.45}
+svg .lanedev{fill:var(--devbg);opacity:.6}
+svg .acc{fill:var(--acc)}
+svg .devt{fill:var(--dev)}
+svg .ar{stroke:currentColor;stroke-width:1.6;fill:none}
+svg .ardev{stroke:var(--dev);stroke-width:1.6;fill:none;stroke-dasharray:6 4}
+svg .dev-ink{color:var(--dev)}
+svg .shape{fill:var(--panel);stroke:currentColor;stroke-width:1.5}
+</style>
+</head>
+<body>
+
+<header class="band" style="background:var(--accbg)">
+  <div class="wrap">
+    <h1>出荷管理アプリのしくみ</h1>
+    <p class="lead">データはすべてスプレッドシートにあり、画面からの読み書きは必ずGAS（Googleのサーバー上のプログラム）を通ります。プログラムを直すのはこのPCで、届け先は「本番」と「開発用」の2組です。</p>
+    <nav class="nav" aria-label="この資料の中">
+      <a href="#flow">1 使うときの流れ</a>
+      <a href="#change">2 修正が届くまで</a>
+      <a href="#places">3 置き場所</a>
+      <a href="#touch">4 触ってよい所・だめな所</a>
+    </nav>
+    <div class="answer">
+      <strong>本番用GASは、GASの画面でデプロイしなくて大丈夫です。</strong>
+      プログラムの送信も公開の更新も、Claude Code がこのPCから行います（URLは変わりません）。GASの画面で「新しいデプロイ」を作ると別のURLができ、アプリはそちらにつながらないので、押さないでください。GASの画面で岡宗さんが行うのは、決まった関数の実行と、スクリプトプロパティの入力だけです。
+    </div>
+  </div>
+</header>
+
+<section class="band" id="flow">
+  <div class="wrap">
+    <h2>1　使うときの流れ</h2>
+    <p>スマホやモニターで開く「画面」は見た目だけで、データを持っていません。ボタンを押すたびにGASへ頼み、GASがスプレッドシートに書き、カレンダーの予定も直します。本番と開発用は、画面のアドレスからデータまで全部別々です。</p>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1120 500" role="img" aria-label="端末から画面、GAS、スプレッドシートとカレンダーへデータが流れる図。本番と開発用が上下2段で別々に流れる。">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+          <marker id="a1d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="devt"/></marker>
+        </defs>
+        <!-- 段 -->
+        <rect class="lane" x="160" y="30" width="950" height="200" rx="12"/>
+        <rect class="lanedev" x="160" y="270" width="950" height="200" rx="12"/>
+        <text class="t acc" x="176" y="56">本番（ふだん使う方）</text>
+        <text class="t devt" x="176" y="296">開発用（試験用。黄色の「開発用」印）</text>
+
+        <!-- 端末 -->
+        <g>
+          <rect class="shape" x="52" y="92" width="38" height="66" rx="7"/>
+          <rect x="58" y="102" width="26" height="44" rx="2" fill="var(--bg)" stroke="currentColor" stroke-width="1"/>
+          <text class="s" x="71" y="178" text-anchor="middle">スマホ</text>
+          <text class="s" x="71" y="194" text-anchor="middle">「出荷管理」</text>
+
+          <rect class="shape" x="20" y="222" width="104" height="62" rx="5"/>
+          <rect x="28" y="230" width="88" height="46" fill="var(--bg)" stroke="currentColor" stroke-width="1"/>
+          <path d="M60,248 l8,8 l16,-16" stroke="var(--acc)" stroke-width="3" fill="none"/>
+          <rect class="shape" x="66" y="284" width="12" height="10"/>
+          <rect class="shape" x="50" y="294" width="44" height="6" rx="2"/>
+          <text class="s" x="72" y="320" text-anchor="middle">現場モニター</text>
+          <text class="s" x="72" y="336" text-anchor="middle">「出荷モニター」</text>
+
+          <rect class="shape" x="30" y="364" width="84" height="54" rx="4"/>
+          <rect x="37" y="371" width="70" height="40" fill="var(--bg)" stroke="currentColor" stroke-width="1"/>
+          <path d="M18,424 h108 l-8,10 h-92 z" class="shape"/>
+          <text class="s" x="72" y="456" text-anchor="middle">PC</text>
+        </g>
+
+        <!-- 端末 → 画面 -->
+        <path class="ar" d="M134,170 C150,170 160,135 196,135" marker-end="url(#a1)"/>
+        <path class="ardev" d="M134,330 C150,330 160,375 196,375" marker-end="url(#a1d)"/>
+        <text class="lab" x="150" y="252">開く</text>
+
+        <!-- 画面 -->
+        <rect class="prod" x="200" y="88" width="210" height="96" rx="10"/>
+        <text class="t" x="216" y="116">画面</text>
+        <text class="s" x="216" y="138">GitHub Pages</text>
+        <text class="s" x="216" y="158">…github.io/shipping-app/</text>
+        <rect class="devb" x="200" y="328" width="210" height="96" rx="10"/>
+        <text class="t" x="216" y="356">画面</text>
+        <text class="s" x="216" y="378">GitHub Pages</text>
+        <text class="s" x="216" y="398">…/shipping-app/dev/</text>
+
+        <!-- 画面 → GAS -->
+        <path class="ar" d="M410,126 H492" marker-end="url(#a1)"/>
+        <path class="ar" d="M492,148 H410" marker-end="url(#a1)"/>
+        <text class="lab" x="420" y="116">頼む</text>
+        <text class="lab" x="420" y="170">結果</text>
+        <text class="lab" x="420" y="188">2〜3秒</text>
+        <path class="ardev" d="M410,366 H492" marker-end="url(#a1d)"/>
+        <path class="ardev" d="M492,388 H410" marker-end="url(#a1d)"/>
+
+        <!-- GAS -->
+        <rect class="prod" x="496" y="88" width="200" height="96" rx="10"/>
+        <text class="t" x="512" y="116">GAS ウェブアプリ</text>
+        <text class="s" x="512" y="138">決まりごとを確かめて</text>
+        <text class="s" x="512" y="158">読む・書く（本番用 /exec）</text>
+        <rect class="devb" x="496" y="328" width="200" height="96" rx="10"/>
+        <text class="t" x="512" y="356">GAS ウェブアプリ</text>
+        <text class="s" x="512" y="378">開発用 /exec</text>
+
+        <!-- GAS → 置き場 -->
+        <path class="ar" d="M696,110 H778" marker-end="url(#a1)"/>
+        <path class="ar" d="M696,140 C740,140 740,152 778,152" marker-end="url(#a1)"/>
+        <path class="ar" d="M696,168 C730,168 740,204 778,204" marker-end="url(#a1)"/>
+        <text class="lab" x="708" y="102">保存</text>
+        <path class="ardev" d="M696,350 H778" marker-end="url(#a1d)"/>
+        <path class="ardev" d="M696,380 C740,380 740,392 778,392" marker-end="url(#a1d)"/>
+        <path class="ardev" d="M696,408 C730,408 740,444 778,444" marker-end="url(#a1d)"/>
+
+        <!-- 置き場（本番） -->
+        <rect class="box" x="782" y="84" width="310" height="52" rx="8"/>
+        <path d="M796,96 h22 l6,6 v24 h-28 z" class="shape"/>
+        <text class="t" x="836" y="106">スプレッドシート「出荷管理」</text>
+        <text class="s" x="836" y="126">データの正本（タスク・担当者・履歴）</text>
+        <rect class="box" x="782" y="140" width="310" height="34" rx="8"/>
+        <text class="s" x="796" y="162">カレンダー 果樹・山林・緑化「出荷予定」</text>
+        <rect class="box" x="782" y="188" width="310" height="32" rx="8"/>
+        <text class="s" x="796" y="209">ドライブにバックアップ（毎週日曜3時）</text>
+
+        <!-- 置き場（開発用） -->
+        <rect class="box" x="782" y="324" width="310" height="52" rx="8"/>
+        <path d="M796,336 h22 l6,6 v24 h-28 z" class="shape"/>
+        <text class="t" x="836" y="346">「出荷管理（開発用）」</text>
+        <text class="s" x="836" y="366">試験用のデータ</text>
+        <rect class="box" x="782" y="380" width="310" height="34" rx="8"/>
+        <text class="s" x="796" y="402">カレンダー「出荷予定（開発用）」×3</text>
+        <rect class="box" x="782" y="428" width="310" height="32" rx="8"/>
+        <text class="s" x="796" y="449">バックアップ（設定したとき）</text>
+      </svg>
+      </div>
+      <p class="hint">図は横にスクロールできます。</p>
+      <figcaption>上の段が本番、下の段が開発用。2つは画面のアドレスもデータも別なので、開発用で何をしても本番のデータは変わりません。</figcaption>
+    </figure>
+    <div class="points">
+      <div><b>押してから反映まで2〜3秒</b>GASは1回の通信に2〜3秒かかります。そのため画面は先に見た目を変え、保存は裏で行います。</div>
+      <div><b>スタッフはシートを開かない</b>スタッフにはスプレッドシートもカレンダーの編集権限も渡しません。読み書きはアプリ経由だけで、誰が何をしたかは AuditLog（操作の記録）に残ります。</div>
+      <div><b>端末に残るもの</b>ログイン状態と、前回の一覧の控えだけです。消えてもデータは失われません（もう一度ログインするだけ）。</div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="change">
+  <div class="wrap">
+    <h2>2　修正が届くまで</h2>
+    <p>直したい所は、確認表かメッセージで Claude Code に伝えます。直したプログラムは、画面とサーバー（GAS）で届け方が違います。</p>
+    <figure>
+      <div class="scroll">
+      <svg viewBox="0 0 1120 440" role="img" aria-label="修正の経路の図。画面のプログラムはGitHubへ送ると自動で本番と開発用の両方の画面に出る。サーバーのプログラムはテストのあと開発用GASに送り、確かめてから本番GASに送る。">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+        </defs>
+        <!-- 起点 -->
+        <rect class="box" x="16" y="176" width="150" height="88" rx="10"/>
+        <circle cx="46" cy="206" r="11" class="shape"/>
+        <path d="M30,236 a16,14 0 0 1 32,0" class="shape"/>
+        <text class="t" x="70" y="206">岡宗さん</text>
+        <text class="s" x="70" y="228">確認表</text>
+        <text class="s" x="70" y="246">メッセージ</text>
+        <path class="ar" d="M166,220 H212" marker-end="url(#a2)"/>
+        <text class="lab" x="170" y="210">依頼</text>
+
+        <rect class="prod" x="216" y="150" width="210" height="140" rx="12"/>
+        <text class="t" x="234" y="180">Claude Code</text>
+        <text class="s" x="234" y="204">このPCの作業場所</text>
+        <text class="s" x="234" y="224">C:\dev\shipping-app</text>
+        <text class="s" x="234" y="252">直す → 自動テスト</text>
+        <text class="s" x="234" y="272">→ 試験画面で確かめる</text>
+
+        <!-- 上：画面 -->
+        <path class="ar" d="M426,186 C460,186 460,74 494,74" marker-end="url(#a2)"/>
+        <rect class="box" x="498" y="40" width="170" height="68" rx="10"/>
+        <text class="t" x="514" y="68">画面のプログラム</text>
+        <text class="s" x="514" y="90">web/</text>
+        <path class="ar" d="M668,74 H718" marker-end="url(#a2)"/>
+        <text class="lab" x="674" y="64">送る</text>
+        <rect class="box" x="722" y="40" width="170" height="68" rx="10"/>
+        <text class="t" x="738" y="68">GitHub</text>
+        <text class="s" x="738" y="90">プログラムと変更履歴</text>
+        <path class="ar" d="M892,74 H938" marker-end="url(#a2)"/>
+        <text class="lab" x="915" y="62" text-anchor="middle">自動</text>
+        <text class="lab" x="915" y="96" text-anchor="middle">約1分</text>
+        <rect class="prod" x="942" y="30" width="166" height="88" rx="10"/>
+        <text class="t" x="956" y="58">画面が新しくなる</text>
+        <text class="s" x="956" y="80">本番と開発用の</text>
+        <text class="s" x="956" y="100">両方が同時に</text>
+
+        <!-- 下：サーバー -->
+        <path class="ar" d="M426,256 C460,256 460,352 494,352" marker-end="url(#a2)"/>
+        <rect class="box" x="498" y="318" width="170" height="68" rx="10"/>
+        <text class="t" x="514" y="346">サーバーのプログラム</text>
+        <text class="s" x="514" y="368">gas/</text>
+        <path class="ar" d="M668,352 H718" marker-end="url(#a2)"/>
+        <text class="lab" x="674" y="342">送る</text>
+        <rect class="devb" x="722" y="318" width="170" height="68" rx="10"/>
+        <text class="t" x="738" y="346">開発用GAS</text>
+        <text class="s" x="738" y="368">先にこちらで試す</text>
+        <path class="ar" d="M892,352 H938" marker-end="url(#a2)"/>
+        <text class="lab" x="915" y="340" text-anchor="middle">確かめ</text>
+        <text class="lab" x="915" y="374" text-anchor="middle">てから</text>
+        <rect class="prod" x="942" y="318" width="166" height="68" rx="10"/>
+        <text class="t" x="956" y="346">本番GAS</text>
+        <text class="s" x="956" y="368">同じURLのまま更新</text>
+        <path class="ar" d="M806,318 C806,240 806,150 806,112" stroke-dasharray="3 4" marker-end="url(#a2)"/>
+        <text class="lab" x="814" y="220">控えもGitHubへ</text>
+      </svg>
+      </div>
+      <p class="hint">図は横にスクロールできます。</p>
+      <figcaption>画面の変更は本番にもすぐ出ます。サーバーの変更は、開発用で確かめてから本番に送ります。新しいサーバーの働きが要る画面の変更は、Claude Code が本番GASの更新と同時に出します。</figcaption>
+    </figure>
+    <div class="points">
+      <div><b>段階ごとの確認</b>大きな変更は開発用の画面（…/dev/）と確認表で試していただき、OKをもらってから次へ進みます。</div>
+      <div><b>元に戻せる</b>変更はすべてGitHubに履歴が残ります。困ったときは、どの時点にでも戻せます。</div>
+      <div><b>岡宗さんの作業が要るのは</b>新しい権限の許可（初回だけ）と、GASエディタで決まった関数を実行するときです。そのつど手順をお伝えします。</div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="places" style="background:var(--panel)">
+  <div class="wrap">
+    <h2>3　置き場所</h2>
+    <p>置き場所は5つです。プログラムの正本はGitHub、データの正本はスプレッドシートで、秘密の値はGASのスクリプトプロパティだけに置きます。</p>
+    <div class="places">
+      <div class="place">
+        <h3>プログラム</h3>
+        <div class="where">GitHub「ShunsukeOkamune/shipping-app」（正本）／このPCの <code>C:\dev\shipping-app</code>（作業用の写し）</div>
+        <ul>
+          <li><code>web/src/</code> 画面（本日・一覧・登録・モニターなど）</li>
+          <li><code>gas/src/core/</code> 決まりごと（状態の進め方・日付・カレンダーの書き方）</li>
+          <li><code>gas/src/handlers/</code> 操作ごとの処理（登録・変更・ログインなど）</li>
+          <li><code>gas/src/gas/</code> GASでしか動かない部分（シート・カレンダー・初期設定の関数）</li>
+          <li><code>gas/test/</code> 自動テスト（直すたびに全部通るか確かめる）</li>
+          <li><code>docs/</code> 設計書・メモ（決めたことと理由）・確認表・この資料</li>
+        </ul>
+      </div>
+      <div class="place">
+        <h3>データ</h3>
+        <div class="where">Googleドライブ：スプレッドシート「出荷管理」（本番）と「出荷管理（開発用）」</div>
+        <ul>
+          <li><code>Tasks</code> タスク1件＝1行／<code>TaskItems</code> 品目1つ＝1行</li>
+          <li><code>Staff</code> 担当者（PINは暗号化して保存）／<code>Sessions</code> ログイン中の端末</li>
+          <li><code>Departments</code> 部門と出荷方法の初期値／<code>ShippingMethods</code> 出荷方法</li>
+          <li><code>Devices</code> 現場モニター／<code>PushTokens</code> 通知の登録先（段階3）</li>
+          <li><code>AuditLog</code> 誰が・いつ・何を変えたかの記録</li>
+        </ul>
+      </div>
+      <div class="place">
+        <h3>秘密の値と設定</h3>
+        <div class="where">GASエディタ → 歯車 → スクリプト プロパティ（本番と開発用で別々）</div>
+        <ul>
+          <li><code>PIN_PEPPER</code> PINの暗号化の鍵</li>
+          <li><code>SPREADSHEET_ID</code>・<code>CALENDAR_IDS</code> つなぐシートとカレンダー</li>
+          <li><code>ENV</code> 本番は prod、開発用は dev</li>
+          <li><code>APP_URL</code> カレンダーの予定から開く画面</li>
+          <li><code>BACKUP_FOLDER_ID</code> バックアップの保存先</li>
+        </ul>
+        <div class="where" style="margin-top:10px">GitHub → Settings → Variables：<code>API_URL</code>（本番GASのURL）・<code>API_URL_DEV</code>（開発用GASのURL）</div>
+      </div>
+      <div class="place">
+        <h3>カレンダー</h3>
+        <div class="where">Googleカレンダー（会社のアカウント）</div>
+        <ul>
+          <li>「果樹 出荷予定」「山林 出荷予定」「緑化 出荷予定」</li>
+          <li>開発用は名前の後ろに「（開発用）」</li>
+          <li>予定はアプリが書きます。スタッフには「表示のみ」で共有します</li>
+        </ul>
+      </div>
+      <div class="place">
+        <h3>画面</h3>
+        <div class="where">GitHub Pages（GitHubが無料で公開してくれる場所）</div>
+        <ul>
+          <li>本番：<code>https://shunsukeokamune.github.io/shipping-app/</code></li>
+          <li>開発用：<code>…/shipping-app/dev/</code></li>
+          <li>ここには画面のプログラムしかなく、データも秘密の値も置いていません</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="touch">
+  <div class="wrap">
+    <h2>4　触ってよい所・触らない方がよい所</h2>
+    <p>赤の所は、触ると全員がログインできなくなる、画面がつながらなくなる、記録が狂う、などの影響が出ます。迷ったら、触る前に Claude Code に聞いてください。</p>
+    <div class="lights">
+      <div class="light ok">
+        <h3><i></i>自由に触ってよい</h3>
+        <ul>
+          <li>アプリの操作すべて<span>登録・変更・キャンセル・並べ替え・「設定」の担当者や出荷方法</span></li>
+          <li>スプレッドシートを見る<span>見るだけなら何も起きません</span></li>
+          <li>カレンダーを見る・色や表示を変える<span>自分の表示が変わるだけです</span></li>
+          <li>開発用の画面（…/dev/）で試す<span>本番のデータには影響しません</span></li>
+          <li>確認表への記入、GitHubを見ること</li>
+        </ul>
+      </div>
+      <div class="light warn">
+        <h3><i></i>手順どおりなら触ってよい</h3>
+        <ul>
+          <li>GASエディタで関数を実行する<span>setup・setupCalendar・resyncCalendar など、伝えた関数と順番どおりに</span></li>
+          <li>スクリプトプロパティの APP_URL・BACKUP_FOLDER_ID<span>伝えた値を入れるとき</span></li>
+          <li>カレンダーの共有<span>スタッフには「予定の表示（すべての予定の詳細）」だけ</span></li>
+          <li>スプレッドシートの共有<span>奥さまだけ編集者。スタッフには共有しない</span></li>
+          <li>担当者の無効化・PIN再発行<span>アプリの「設定」から</span></li>
+        </ul>
+      </div>
+      <div class="light no">
+        <h3><i></i>触らない</h3>
+        <ul>
+          <li>PIN_PEPPER を変える・消す<span>全員のPINが使えなくなります</span></li>
+          <li>SPREADSHEET_ID・CALENDAR_IDS・ENV を変える<span>別のシートやカレンダーにつながってしまいます</span></li>
+          <li>スプレッドシートのセルを直接書き換える・行を消す・列名やシート名を変える<span>操作の記録が残らず、アプリが読めなくなることがあります。直したいデータはアプリから</span></li>
+          <li>カレンダーの予定を手で直す・消す<span>アプリが次に上書きします。消してしまったら resyncCalendar で戻せます</span></li>
+          <li>GASエディタでプログラムを書き換える<span>次の送信で上書きされて消えます</span></li>
+          <li>GASの「新しいデプロイ」・デプロイの削除<span>URLが変わり、画面がつながらなくなります</span></li>
+          <li>GitHubの変数 API_URL を変える<span>画面のつなぎ先が変わります</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">2026年12月21日時点（段階2：本番の試運転の前）。仕組みが変わったら、この資料も直します。正本はリポジトリの <code>docs/structure/index.html</code> です。</div>
+</footer>
+
+</body>
+</html>
