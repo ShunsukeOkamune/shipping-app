@@ -33,16 +33,27 @@ jobs:
       - run: npm ci
       - name: GASのロジックのテスト
         run: npm test
-      - name: 画面のビルド
-        run: npm run build -w web
-        env:
-          VITE_API_URL: ${{ vars.API_URL }}
       - name: APIのURLが入っているか確認
         run: |
           if [ -z "${{ vars.API_URL }}" ]; then
             echo "::error::リポジトリの変数 API_URL が設定されていません（docs/setup.md 参照）"
             exit 1
           fi
+      - name: 画面のビルド（本番用。/shipping-app/）
+        run: npm run build -w web
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+      # 開発用の画面を /shipping-app/dev/ に置く（変数 API_URL_DEV に開発用の /exec の URL があるときだけ）。
+      # 本番用と同じ端末で使っても、ログインや保存分は混ざらない（web/src/ns.ts）。
+      - name: 画面のビルド（開発用。/shipping-app/dev/）
+        if: ${{ vars.API_URL_DEV != '' }}
+        run: |
+          npm run build -w web -- --outDir dist-dev
+          sed -i 's/"name": "出荷タスク管理"/"name": "出荷タスク管理（開発用）"/; s/"short_name": "出荷管理"/"short_name": "出荷管理 開発"/' web/dist-dev/manifest.webmanifest
+          mv web/dist-dev web/dist/dev
+        env:
+          VITE_API_URL: ${{ vars.API_URL_DEV }}
+          VITE_APP_ENV: dev
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist

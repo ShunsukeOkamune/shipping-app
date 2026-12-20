@@ -1,5 +1,6 @@
 // 現場モニター：担当部門の本日分を全画面で大きく表示する。上部の切り替えで、これからの予定と履歴も見られる。
 // 管理画面で発行した「鍵入りのURL」（#/monitor/鍵）を一度開くと、その端末はモニター専用になる。
+import { NS } from '../ns';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call, setToken } from '../api';
 import { isDragging, sortable } from '../reorder';
@@ -29,9 +30,9 @@ import {
 } from '../tasks';
 import { confirmDialog, h, mount } from '../ui';
 
-const DEVICE_KEY = 'shipping.monitorDevice';
+const DEVICE_KEY = `${NS}monitorDevice`;
 const REFRESH_MS = 60_000;
-const COLS_KEY = 'shipping.monitorCols';
+const COLS_KEY = `${NS}monitorCols`;
 
 interface MonitorDevice {
   id: string;

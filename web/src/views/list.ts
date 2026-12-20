@@ -1,4 +1,5 @@
 // タスク一覧：終わっていないものを出荷予定日順に。種別・状態・部門で絞り込む。
+import { NS } from '../ns';
 import { call } from '../api';
 import { getCached, setCached } from '../cache';
 import { isDragging, sortable } from '../reorder';
@@ -27,7 +28,7 @@ import {
 } from '../tasks';
 import { h, mount, toast } from '../ui';
 
-const FILTER_KEY = 'shipping.listFilter';
+const FILTER_KEY = `${NS}listFilter`;
 
 interface Filter {
   type: TaskType | '';

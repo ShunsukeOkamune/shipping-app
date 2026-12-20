@@ -1,6 +1,10 @@
 // 画面の入口。ログイン状態を確かめて、URLの # の後ろで画面を切り替える。
 import { apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
+import { IS_DEV_SCREEN } from './ns';
 import './styles.css';
+
+// 開発用の画面は、タブやホーム画面の名前でも分かるようにする
+if (IS_DEV_SCREEN) document.title = '出荷管理（開発用）';
 import { loadCachedMasters, loadCachedMe, loadMasters, saveMe, state } from './state';
 import { confirmDialog, h, mount, toast } from './ui';
 import { renderAdmin } from './views/admin';
@@ -47,7 +51,7 @@ function shell(active: string): HTMLElement {
     h(
       'header',
       { class: 'topbar' },
-      h('a', { href: '#/', class: 'brand' }, '出荷管理'),
+      h('a', { href: '#/', class: 'brand' }, '出荷管理', IS_DEV_SCREEN ? h('span', { class: 'dev-badge' }, '開発用') : null),
       h(
         'nav',
         { class: 'nav' },

@@ -1,9 +1,10 @@
 // ログイン：名前を選んでPINを入力する。選んだ名前は端末に記憶する。
+import { IS_DEV_SCREEN, NS } from '../ns';
 import { ApiError, call, setToken, type StaffPublic } from '../api';
 import { saveMe } from '../state';
 import { busy, h, mount, toast } from '../ui';
 
-const LAST_STAFF_KEY = 'shipping.lastStaffId';
+const LAST_STAFF_KEY = `${NS}lastStaffId`;
 
 interface StaffOption {
   id: string;
@@ -113,7 +114,7 @@ export async function renderLogin(root: HTMLElement, onDone: () => void): Promis
         });
       },
     },
-    h('h1', { class: 'app-title' }, '出荷管理'),
+    h('h1', { class: 'app-title' }, '出荷管理', IS_DEV_SCREEN ? h('span', { class: 'dev-badge' }, '開発用') : null),
     h('h2', { class: 'section-title' }, '1. 名前を選ぶ'),
     list.length ? nameGrid : h('p', { class: 'muted' }, '担当者が登録されていません。管理者に連絡してください。'),
     h('h2', { class: 'section-title' }, '2. PINを入力'),

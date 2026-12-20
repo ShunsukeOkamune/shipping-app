@@ -6,6 +6,7 @@
 // - 出荷予定日は「未定」にでき、未定なら「仮登録」で登録する
 // - 出荷方法は、部門ごとの初期値（設定画面で決める）を最初から選んでおく
 // - 「登録する」を押したら通信を待たずに次の画面へ進み、保存は裏で行う。失敗したら入力内容を残して入力画面に戻す
+import { NS } from '../ns';
 import { TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
@@ -33,7 +34,7 @@ const TYPE_HELP: Record<TaskType, string> = {
 type ItemRow = Pick<TaskItem, 'itemName' | 'packSize' | 'unit' | 'quantity' | 'packageCount' | 'spare'>;
 
 /** 裏の保存に失敗したとき、入力画面に戻すための控え（このタブの中だけ） */
-const RETRY_KEY = 'shipping.formRetry';
+const RETRY_KEY = `${NS}formRetry`;
 interface Retry {
   route: string;
   values: Partial<TaskView>;

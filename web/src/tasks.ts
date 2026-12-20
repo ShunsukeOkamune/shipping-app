@@ -1,4 +1,5 @@
 // タスクの表示とAPI呼び出しの共通部分。種別・状態の名前と工程のルールは GAS 側と同じものを使う。
+import { NS } from './ns';
 import { itemShortText } from '../../gas/src/core/calendar';
 import { circled, deliveryText } from '../../gas/src/core/shipping';
 import type { TaskItem, TaskStatus, TaskType } from '../../gas/src/core/types';
@@ -126,7 +127,7 @@ export function deptBadge(id: string): HTMLElement {
 
 // ---------- 「自分の部門だけ」の切り替え（端末に記憶） ----------
 
-const MINE_KEY = 'shipping.mineOnly';
+const MINE_KEY = `${NS}mineOnly`;
 
 export function mineOnly(): boolean {
   return localStorage.getItem(MINE_KEY) === '1';
@@ -436,7 +437,7 @@ export function doneStamp(id: string): HTMLElement {
  * アプリを開き直すと、終わったものは本来の欄にまとまる。
  */
 export function stickyPlaces(name: string) {
-  const key = `shipping.sticky.${name}`;
+  const key = `${NS}sticky.${name}`;
   const shown = new Map<string, string>();
   let kept: Record<string, string> = {};
   try {

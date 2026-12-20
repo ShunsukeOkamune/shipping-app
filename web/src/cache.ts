@@ -1,6 +1,8 @@
 // 前回読み込んだ内容を端末に覚えておき、次に開いたときすぐ表示する（そのあと最新に読み直す）。
 // GAS は1回の通信に2〜3秒かかるため、待たずに画面を出すための工夫。
-const PREFIX = 'shipping.cache.';
+import { NS } from './ns';
+
+const PREFIX = `${NS}cache.`;
 
 export function getCached<T>(key: string): T | null {
   try {

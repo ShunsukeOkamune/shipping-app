@@ -1,5 +1,7 @@
 // GAS の API を呼ぶ。本文は JSON を text/plain で送る（CORSの事前確認を避けるため）。
 
+import { NS, resetIfApiChanged } from './ns';
+
 export interface StaffPublic {
   id: string;
   name: string;
@@ -26,7 +28,9 @@ export class ApiError extends Error {
 }
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
-const TOKEN_KEY = 'shipping.token';
+// つなぎ先が前と変わっていたら（開発用→本番用など）、前のつなぎ先のログインや保存分を消す
+resetIfApiChanged(API_URL);
+const TOKEN_KEY = `${NS}token`;
 
 export function apiConfigured(): boolean {
   return !!API_URL;

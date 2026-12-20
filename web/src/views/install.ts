@@ -1,7 +1,8 @@
 // ホーム画面への追加の案内。iPhoneはホーム画面に追加しないと通知が届かないため、初回に案内する。
+import { NS } from '../ns';
 import { h } from '../ui';
 
-const DISMISS_KEY = 'shipping.installGuideDismissed';
+const DISMISS_KEY = `${NS}installGuideDismissed`;
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;

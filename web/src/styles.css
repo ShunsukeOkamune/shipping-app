@@ -1874,3 +1874,14 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   grid-column: 1;
   align-self: center;
 }
+/* 開発用の画面の印（本番と見分けるため） */
+.dev-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #ffcc00;
+  color: #3a2b00;
+  font-size: 0.75em;
+  font-weight: 700;
+  vertical-align: middle;
+}
