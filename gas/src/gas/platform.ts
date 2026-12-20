@@ -11,7 +11,10 @@ export const PROP = {
   ENV: 'ENV',
   BACKUP_FOLDER_ID: 'BACKUP_FOLDER_ID',
   APP_URL: 'APP_URL',
+  /** 部門に分ける前の1つのカレンダー（予定を移すためだけに読む） */
   CALENDAR_ID: 'CALENDAR_ID',
+  /** 部門ID → カレンダーID の JSON */
+  CALENDAR_IDS: 'CALENDAR_IDS',
 } as const;
 
 export function props(): GoogleAppsScript.Properties.Properties {

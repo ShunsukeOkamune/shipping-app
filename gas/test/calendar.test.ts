@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventSpec, taskUrl, type EventContext } from '../src/core/calendar';
+import { eventRef, eventSpec, parseEventRef, taskUrl, type EventContext } from '../src/core/calendar';
 import type { Task, TaskItem } from '../src/core/types';
 
 function task(p: Partial<Task> = {}): Task {
@@ -57,9 +57,9 @@ const ctx: EventContext = {
 };
 
 describe('eventSpec', () => {
-  it('受注出荷は種別を省き、部門・取引先・1つ目の品目を名前にする', () => {
+  it('受注出荷は種別も部門も付けず、取引先・1つ目の品目を名前にする', () => {
     const s = eventSpec(task(), [item(), item({ id: 'T00001-2', itemName: 'ユズ' })], ctx)!;
-    expect(s.title).toBe('［果樹］山田商店 ミカン 5kg×10 他1件');
+    expect(s.title).toBe('山田商店 ミカン 5kg×10 他1件');
     expect(s.start).toBe('2026-12-24');
     expect(s.end).toBe('2026-12-24');
     expect(s.description).toContain('状態：未着手');
@@ -70,11 +70,11 @@ describe('eventSpec', () => {
     expect(s.description).toContain('https://example.github.io/shipping-app/#/task/T00001');
   });
 
-  it('自社出荷・作業タスクは種別を付け、件名を使う', () => {
+  it('自社出荷・作業タスクは短い種別を付け、件名を使う', () => {
     const own = eventSpec(task({ type: 'own', title: '直売所へ', customerName: '' }), [item({ packSize: 0, unit: '本', quantity: 20 })], ctx)!;
-    expect(own.title).toBe('［自社出荷］［果樹］直売所へ ミカン 20本');
+    expect(own.title).toBe('［自社］直売所へ ミカン 20本');
     const work = eventSpec(task({ type: 'work', title: '剪定', department: 'sanrin', customerName: '', shipToName: '', shippingMethod: '' }), [], ctx)!;
-    expect(work.title).toBe('［作業タスク］［山林］剪定');
+    expect(work.title).toBe('［作業］剪定');
     expect(work.description).not.toContain('送り先');
   });
 
@@ -90,7 +90,7 @@ describe('eventSpec', () => {
   });
 
   it('終わったものは先頭に✓を付け、キャンセルは載せない', () => {
-    expect(eventSpec(task({ status: 'shipped' }), [item()], ctx)!.title).toBe('✓［果樹］山田商店 ミカン 5kg×10');
+    expect(eventSpec(task({ status: 'shipped' }), [item()], ctx)!.title).toBe('✓山田商店 ミカン 5kg×10');
     expect(eventSpec(task({ status: 'done' }), [item()], ctx)!.title.startsWith('✓')).toBe(false);
     expect(eventSpec(task({ type: 'work', title: '剪定', status: 'done' }), [], ctx)!.title.startsWith('✓')).toBe(true);
     expect(eventSpec(task({ status: 'cancelled' }), [item()], ctx)).toBeNull();
@@ -104,6 +104,19 @@ describe('eventSpec', () => {
 
   it('アプリのURLがなければリンクを入れない', () => {
     expect(eventSpec(task(), [], { ...ctx, appUrl: '' })!.description).not.toContain('#/task/');
+  });
+});
+
+describe('eventRef / parseEventRef', () => {
+  it('部門IDと予定IDを「|」でつなぎ、戻せる', () => {
+    expect(eventRef('kaju', 'abc@google.com')).toBe('kaju|abc@google.com');
+    expect(parseEventRef('kaju|abc@google.com')).toEqual({ department: 'kaju', eventId: 'abc@google.com' });
+    expect(eventRef('kaju', '')).toBe('');
+  });
+
+  it('「|」のない古い値は、部門に分ける前のカレンダーの予定として扱う', () => {
+    expect(parseEventRef('abc@google.com')).toEqual({ department: '', eventId: 'abc@google.com' });
+    expect(parseEventRef('')).toBeNull();
   });
 });
 

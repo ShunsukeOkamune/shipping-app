@@ -1,7 +1,7 @@
 // 初期設定用の関数。GASのエディタから手で実行する（docs/setup.md 参照）。
 import { createStaff } from '../handlers/admin';
 import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS, SHEETS, type SheetDef } from '../schema';
-import { syncAllTasks } from './calendar';
+import { calendarIds, syncAllTasks } from './calendar';
 import { createDb, gasCrypto, openSpreadsheet, PROP, props, requireProp } from './platform';
 
 /** スクリプトプロパティの初期値を入れる（PIN_PEPPER は一度作ったら変えない） */
@@ -109,29 +109,46 @@ export function backupSpreadsheet(): void {
 
 const DEFAULT_APP_URL = 'https://shunsukeokamune.github.io/shipping-app/';
 
+/** 部門カレンダーの色（作った人の画面での色。見る人はそれぞれ自分で変えられる） */
+function deptColor(id: string): string | null {
+  const c = { kaju: CalendarApp.Color.ORANGE, sanrin: CalendarApp.Color.GREEN, ryokka: CalendarApp.Color.SEA_BLUE }[id];
+  return c ? (c as unknown as string) : null;
+}
+
 /**
- * 共有カレンダーを用意し、今あるタスクを載せる。何度実行しても同じ結果になる。
- * - CALENDAR_ID が未設定なら、カレンダー「出荷予定」（開発用は「出荷予定（開発用）」）を作って登録する
+ * 部門ごとの共有カレンダー（例：「果樹 出荷予定」）を用意し、今あるタスクを載せる。何度実行しても同じ結果になる。
+ * - CALENDAR_IDS にない部門のカレンダーを作って登録する（部門を増やしたら実行し直す）
+ * - 部門に分ける前の1つのカレンダー（CALENDAR_ID）の予定は、部門のカレンダーに移す（古いカレンダーは手で消す）
  * - 初回はカレンダーの権限の承認画面が出る
  */
 export function setupCalendar(): void {
   const p = props();
   if (!p.getProperty(PROP.APP_URL)) p.setProperty(PROP.APP_URL, DEFAULT_APP_URL);
-  let id = p.getProperty(PROP.CALENDAR_ID);
-  if (id && !CalendarApp.getCalendarById(id)) {
-    throw new Error('CALENDAR_ID のカレンダーが見つかりません。IDを確かめるか、プロパティを消してから実行し直してください');
-  }
-  if (!id) {
-    const name = p.getProperty(PROP.ENV) === 'prod' ? '出荷予定' : '出荷予定（開発用）';
+  const ids = calendarIds();
+  const dev = p.getProperty(PROP.ENV) !== 'prod';
+  const db = createDb(openSpreadsheet());
+  for (const d of db.departments.all()) {
+    if (ids[d.id] && CalendarApp.getCalendarById(ids[d.id])) continue;
+    const name = `${d.name} 出荷予定${dev ? '（開発用）' : ''}`;
     const cal = CalendarApp.createCalendar(name, {
       timeZone: 'Asia/Tokyo',
-      summary: '出荷タスク管理アプリが自動で書き込みます。手で編集しても、アプリで変更すると上書きされます。',
+      summary: `${d.name}部門の出荷・作業の予定。出荷タスク管理アプリが自動で書き込みます（手で直しても、アプリで変更すると上書きされます）。`,
     });
-    id = cal.getId();
-    p.setProperty(PROP.CALENDAR_ID, id);
+    // 色の指定は失敗しても続ける
+    try {
+      const color = deptColor(d.id);
+      if (color) cal.setColor(color);
+    } catch (e) {
+      console.log(`色を付けられませんでした（${name}）: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    ids[d.id] = cal.getId();
     console.log(`カレンダー「${name}」を作成しました`);
   }
+  p.setProperty(PROP.CALENDAR_IDS, JSON.stringify(ids));
   resyncCalendar();
+  if (p.getProperty(PROP.CALENDAR_ID)) {
+    console.log('部門に分ける前のカレンダー（出荷予定（開発用）など）の予定は移しました。不要ならGoogleカレンダーの設定から削除してください');
+  }
 }
 
 /** すべてのタスクをカレンダーに合わせ直す（予定を手で消してしまったときなど） */
