@@ -177,6 +177,9 @@ export type OnChanged = (updated?: TaskView) => void;
 const pending = new Map<string, TaskStatus>();
 const queues = new Map<string, Promise<void>>();
 
+/** 終わりにした直後で、次に描くときに「済」のハンコを押す動きを付けるタスク */
+const justStamped = new Set<string>();
+
 /** 保存中の状態を重ねた一覧 */
 export function applyPending(list: TaskView[]): TaskView[] {
   return list.map((t) => {
@@ -189,6 +192,9 @@ export function setStatus(t: TaskView, to: TaskStatus, onChanged: OnChanged, opt
   const from = t.status;
   if (from === to) return;
   pending.set(t.id, to);
+  // 終わりにした直後の1回だけ、「済」のハンコを押す動きを付ける
+  if (isClosed({ ...t, status: to })) justStamped.add(t.id);
+  else justStamped.delete(t.id);
   onChanged({ ...t, status: to });
   if (opts.undo !== false) {
     toastUndo(`${taskHeading(t)}：${STATUS_LABELS[to]}にしました`, () =>
@@ -318,7 +324,14 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
     meta.length ? h('p', { class: 'task-meta' }, meta.join('　')) : null,
     t.fieldNote ? h('p', { class: 'task-note' }, t.fieldNote) : null,
     statusBar(t, onChanged),
+    // 「済」のハンコ。見た目は本日・一覧（.checklist）の中だけで出す
+    isClosed(t) ? doneStamp(t.id) : null,
   );
+}
+
+function doneStamp(id: string): HTMLElement {
+  const pop = justStamped.delete(id);
+  return h('span', { class: `done-stamp${pop ? ' pop' : ''}`, 'aria-hidden': 'true' }, '済');
 }
 
 /**

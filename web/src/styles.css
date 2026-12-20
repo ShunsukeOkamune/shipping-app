@@ -681,6 +681,62 @@ body.monitor-mode {
   text-decoration: line-through;
 }
 
+/* 「済」のハンコ：赤い丸に「済」、少し傾けて半透明。画像は使わない */
+.done-stamp {
+  display: none;
+}
+
+.checklist .task-card {
+  position: relative;
+}
+
+.checklist .done-stamp {
+  display: flex;
+  position: absolute;
+  right: 18px;
+  top: 38px;
+  width: 52px;
+  height: 52px;
+  border: 3px solid #d32f2f;
+  border-radius: 50%;
+  color: #d32f2f;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-family: 'Hiragino Mincho ProN', 'Yu Mincho', serif;
+  line-height: 1;
+  transform: rotate(-12deg);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* 押した瞬間だけ「ポン」と押す動き */
+.checklist .done-stamp.pop {
+  animation: stamp-pop 0.25s ease-out;
+}
+
+@keyframes stamp-pop {
+  0% {
+    transform: rotate(-12deg) scale(1.8);
+    opacity: 0;
+  }
+  70% {
+    transform: rotate(-12deg) scale(0.92);
+    opacity: 0.95;
+  }
+  100% {
+    transform: rotate(-12deg) scale(1);
+    opacity: 0.85;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checklist .done-stamp.pop {
+    animation: none;
+  }
+}
+
 .check-mark {
   display: inline-block;
   color: #2e7d32;
