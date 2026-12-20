@@ -1,4 +1,5 @@
 // タスクの表示とAPI呼び出しの共通部分。種別・状態の名前と工程のルールは GAS 側と同じものを使う。
+import { itemShortText } from '../../gas/src/core/calendar';
 import { circled, deliveryText } from '../../gas/src/core/shipping';
 import type { TaskItem, TaskStatus, TaskType } from '../../gas/src/core/types';
 import {
@@ -102,9 +103,8 @@ export function taskHeading(t: TaskView): string {
 
 /** 入り量あり：ミカン 5kg×10（5梱包）／なし：苗木 10本（予備1） */
 export function itemText(i: TaskItem): string {
-  const amount = i.packSize ? `${i.packSize}${i.unit}×${i.quantity}` : i.quantity ? `${i.quantity}${i.unit}` : i.unit;
   const extra = [i.packageCount ? `${i.packageCount}梱包` : '', i.spare ? `予備${i.spare}` : ''].filter(Boolean).join('・');
-  return `${i.itemName}${amount ? ` ${amount}` : ''}${extra ? `（${extra}）` : ''}`;
+  return `${itemShortText(i)}${extra ? `（${extra}）` : ''}`;
 }
 
 /** ボタンの文言：「梱包済にする」など */
@@ -474,7 +474,13 @@ export function replaceTask(list: TaskView[], updated: TaskView): TaskView[] {
   return list.map((t) => (t.id === updated.id ? updated : t));
 }
 
-/** 画面が見えている間だけ、一定間隔で読み直す。戻り値で止める */
+/** 登録・変更を裏で保存し終えたら知らせる（一覧をすぐ読み直すため） */
+const CHANGED_EVENT = 'shipping:changed';
+export function notifyChanged(): void {
+  window.dispatchEvent(new Event(CHANGED_EVENT));
+}
+
+/** 画面が見えている間だけ、一定間隔で読み直す。裏の保存が終わったときもすぐ読み直す。戻り値で止める */
 export function autoRefresh(fn: () => void, ms = 30_000): () => void {
   const tick = () => {
     if (document.visibilityState === 'visible') fn();
@@ -484,8 +490,30 @@ export function autoRefresh(fn: () => void, ms = 30_000): () => void {
     if (document.visibilityState === 'visible') fn();
   };
   document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener(CHANGED_EVENT, fn);
   return () => {
     clearInterval(id);
     document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener(CHANGED_EVENT, fn);
   };
+}
+
+// ---------- 登録・変更の裏での保存 ----------
+// 「登録する」を押したら通信を待たずに次の画面へ進み、保存は裏で行う（岡宗さんの指示：通信で画面が止まらないように）。
+// 保存に失敗したら、入力した内容を残したまま入力画面に戻してお知らせする。
+
+const savingTasks = new Map<string, Promise<unknown>>();
+
+/** このタスクの保存中なら、終わるまで待つ（詳細画面が古い内容を読まないように） */
+export function waitSaving(id: string): Promise<unknown> {
+  return savingTasks.get(id)?.catch(() => undefined) ?? Promise.resolve();
+}
+
+export function trackSaving(id: string, job: Promise<unknown>): void {
+  savingTasks.set(id, job);
+  void job
+    .catch(() => undefined)
+    .finally(() => {
+      if (savingTasks.get(id) === job) savingTasks.delete(id);
+    });
 }

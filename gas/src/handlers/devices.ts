@@ -1,5 +1,6 @@
 // 管理者向け：現場モニター端末と出荷方法の管理。
-import type { Deps } from '../core/deps';
+import type { Db, Deps } from '../core/deps';
+import { INITIAL_SHIPPING_METHODS } from '../schema';
 import { AppError, type Device } from '../core/types';
 import { revokeDeviceSessions, type AuthContext } from './auth';
 
@@ -83,6 +84,39 @@ export function resetDeviceKey(deps: Deps, ctx: AuthContext, payload: unknown) {
   return { device: publicDevice(d), key };
 }
 
+/**
+ * 管理画面で先に足してあった出荷方法（例：m1「配達」）と、初期値（delivery「配達」）が同じ名前で2つになったら1つにまとめる。
+ * その方法を使っているタスク・部門の初期値は初期値の方に付け替え、管理画面で足した方の行を消す。
+ * 初期値の方には時間指定の選び方が決まっているため（core/shipping.ts）。setup() から呼ぶ。2026-12-21 岡宗さんの報告で追加。
+ * 戻り値は実行ログに出す文。
+ */
+export function mergeDuplicateMethods(db: Db): string[] {
+  const log: string[] = [];
+  const builtIn = new Set(INITIAL_SHIPPING_METHODS.map((m) => m.id));
+  for (const m of INITIAL_SHIPPING_METHODS) {
+    const base = db.shippingMethods.find((x) => x.id === m.id);
+    if (!base) continue;
+    const dups = db.shippingMethods.all().filter((x) => x.name === base.name && x.id !== base.id && !builtIn.has(x.id));
+    for (const d of dups) {
+      let moved = 0;
+      for (const t of db.tasks.all()) {
+        if (t.shippingMethod === d.id) {
+          db.tasks.update(t.id, { shippingMethod: base.id });
+          moved++;
+        }
+      }
+      for (const dep of db.departments.all()) {
+        if (dep.defaultShippingMethod === d.id) db.departments.update(dep.id, { defaultShippingMethod: base.id });
+      }
+      // 管理画面で「使う」にしていた方に合わせる
+      if (d.active && !base.active) db.shippingMethods.update(base.id, { active: true });
+      db.shippingMethods.remove((x) => x.id === d.id);
+      log.push(`出荷方法「${d.name}」の重複（${d.id}）を ${base.id} にまとめました（付け替えたタスク ${moved}件）`);
+    }
+  }
+  return log;
+}
+
 export function listShippingMethods(deps: Deps) {
   return deps.db.shippingMethods.all().sort((a, b) => a.sort - b.sort);
 }
@@ -95,6 +129,7 @@ export function saveShippingMethod(deps: Deps, ctx: AuthContext, payload: unknow
   if (name.length > 30) throw new AppError('VALIDATION', '出荷方法の名前は30文字以内にしてください');
   const active = p.active !== false;
   const all = deps.db.shippingMethods.all();
+  // 初期値と同じ名前（配達など）も、ここで重複として止める
   if (all.some((m) => m.name === name && m.id !== p.id)) {
     throw new AppError('VALIDATION', '同じ名前の出荷方法がすでにあります');
   }

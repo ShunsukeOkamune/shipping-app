@@ -36,6 +36,8 @@ export interface Department {
   name: string;
   color: string;
   sort: number;
+  /** 登録画面で最初に選んでおく出荷方法（空は未定） */
+  defaultShippingMethod?: string;
 }
 
 export interface ShippingMethod {

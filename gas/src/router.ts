@@ -5,7 +5,7 @@ import { AppError, type ApiRequest, type ApiResponse, type Role } from './core/t
 import * as admin from './handlers/admin';
 import * as auth from './handlers/auth';
 import * as devices from './handlers/devices';
-import { getMasters } from './handlers/masters';
+import { getMasters, setDefaultShippingMethod } from './handlers/masters';
 import * as tasks from './handlers/tasks';
 
 export interface Platform {
@@ -39,6 +39,7 @@ const routes: Record<string, Route> = {
   'auth.monitor': { role: null, write: true, noReplay: true, run: (d, _c, p) => auth.monitorLogin(d, p) },
   'auth.monitorMe': { role: 'staff', monitor: true, write: false, run: (_d, c) => auth.monitorMe(c) },
   'masters.get': { role: 'staff', monitor: true, write: false, run: (d) => getMasters(d) },
+  'settings.defaultShippingMethod': { role: 'lead', write: true, run: (d, c, p) => setDefaultShippingMethod(d, c, p) },
 
   'tasks.list': { role: 'staff', monitor: true, write: false, run: (d, c, p) => tasks.listTasks(d, c, p) },
   'tasks.get': { role: 'staff', write: false, run: (d, c, p) => tasks.getTaskDetail(d, c, p) },

@@ -2,13 +2,18 @@
 import { ApiError, call, type StaffPublic } from '../api';
 import { deptName, invalidateMasters, loadMasters, state } from '../state';
 import { busy, confirmDialog, h, mount, ROLE_LABELS, showPinDialog, toast } from '../ui';
-import { devicesSection, methodsSection } from './adminExtra';
+import { defaultsSection, devicesSection, methodsSection } from './adminExtra';
 
 function errMsg(e: unknown): string {
   return e instanceof ApiError || e instanceof Error ? e.message : 'エラーが起きました';
 }
 
 export async function renderAdmin(root: HTMLElement): Promise<void> {
+  // 主担当は「出荷方法の初期値」（自分の部門）だけ
+  if (state.me?.role !== 'admin') {
+    mount(root, h('div', { class: 'page' }, h('h1', { class: 'page-title' }, '設定'), defaultsSection()));
+    return;
+  }
   mount(root, h('div', { class: 'center muted' }, '読み込み中…'));
   let list: StaffPublic[];
   try {
@@ -28,10 +33,12 @@ export async function renderAdmin(root: HTMLElement): Promise<void> {
     h(
       'div',
       { class: 'page' },
+      h('h1', { class: 'page-title' }, '設定'),
+      defaultsSection(),
       h(
         'div',
         { class: 'row-between' },
-        h('h1', { class: 'page-title' }, '担当者の管理'),
+        h('h2', { class: 'page-title' }, '担当者'),
         h('button', { class: 'btn primary', onclick: () => openForm(root, null, reload) }, '＋ 担当者を追加'),
       ),
       h('p', { class: 'muted' }, `有効 ${active.length}名 ／ 無効 ${inactive.length}名`),

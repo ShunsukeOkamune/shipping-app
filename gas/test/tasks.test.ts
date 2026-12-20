@@ -65,13 +65,6 @@ describe('登録', () => {
     expect(call('tasks.create', { ...orderInput, shipDate: '' }, staff).error.message).toContain('出荷予定日を入れてください');
     expect(call('tasks.create', { ...orderInput, items: [] }, staff).error.message).toBe('品目を1つ以上入れてください');
     expect(call('tasks.create', { ...orderInput, items: [{ quantity: 3 }] }, staff).error.message).toBe('品目1行目の品名を入力してください');
-    expect(call('tasks.create', { ...orderInput, items: [{ itemName: 'ミカン', unit: 'kg', quantity: 10 }] }, staff).error.message).toBe(
-      '品目1行目の入り量を入れてください（例：5kg箱なら 5）',
-    );
-    expect(call('tasks.create', { ...orderInput, items: [{ itemName: 'ミカン', packSize: 5, quantity: 10 }] }, staff).error.message).toBe(
-      '品目1行目の単位を入れてください（例：kg、本）',
-    );
-    expect(call('tasks.create', { ...orderInput, items: [{ itemName: 'ミカン', packSize: 5, unit: 'kg' }] }, staff).error.message).toBe('品目1行目の数量を入れてください');
     expect(call('tasks.create', { type: 'work', department: 'kaju', shipDate: '2026-12-20' }, staff).error.message).toBe('件名を入力してください');
     expect(call('tasks.create', { ...orderInput, department: 'xxx' }, staff).error.message).toBe('部門を選んでください');
   });
@@ -80,9 +73,11 @@ describe('登録', () => {
     call('tasks.create', orderInput, staff, 'req-1');
     expect(env.db.tasks.rows).toHaveLength(1);
   });
-  it('入り量は果樹だけ必須で、梱包数は任意', () => {
+  it('品目は品名だけあればよい（入り量・単位・数量は任意。果樹も同じ）', () => {
     const t = ok('tasks.create', { ...orderInput, department: 'sanrin', items: [{ itemName: '苗木', unit: '本', quantity: 10 }] }, staff);
     expect(t.items[0]).toMatchObject({ itemName: '苗木', packSize: 0, unit: '本', quantity: 10, packageCount: 0 });
+    const k = ok('tasks.create', { ...orderInput, department: 'kaju', items: [{ itemName: 'ミカン（量は後で）' }] }, staff);
+    expect(k.items[0]).toMatchObject({ itemName: 'ミカン（量は後で）', packSize: 0, unit: '', quantity: 0 });
   });
   it('自社出荷は件名と送り先名を持ち、取引先は持たない', () => {
     const own = ok('tasks.create', { ...orderInput, type: 'own', title: 'お詫びの品', customerName: 'x' }, staff);

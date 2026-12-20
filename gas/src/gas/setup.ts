@@ -1,5 +1,6 @@
 // 初期設定用の関数。GASのエディタから手で実行する（docs/setup.md 参照）。
 import { createStaff } from '../handlers/admin';
+import { mergeDuplicateMethods } from '../handlers/devices';
 import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS, OLD_SHIPPING_METHOD_NAMES, SHEETS, type SheetDef } from '../schema';
 import { calendarIds, syncAllTasks } from './calendar';
 import { createDb, gasCrypto, openSpreadsheet, PROP, props, requireProp } from './platform';
@@ -67,6 +68,7 @@ export function setup(): void {
     // 以前の初期値の名前（ヤマト運輸など）のままなら、今の名前（ヤマトなど）と並び順に直す
     else if (cur.name === OLD_SHIPPING_METHOD_NAMES[m.id]) db.shippingMethods.update(m.id, { name: m.name, sort: m.sort });
   }
+  for (const line of mergeDuplicateMethods(db)) console.log(line);
   console.log('セットアップが終わりました');
 }
 

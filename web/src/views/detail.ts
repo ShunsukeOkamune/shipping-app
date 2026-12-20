@@ -21,6 +21,7 @@ import {
   taskHeading,
   transition,
   TYPE_LABELS,
+  waitSaving,
   type TaskView,
 } from '../tasks';
 import { confirmDialog, h, mount, toast } from '../ui';
@@ -107,7 +108,9 @@ export function renderDetail(main: HTMLElement, id: string): void {
   else mount(main, h('p', { class: 'center muted' }, '読み込み中…'));
 
   function load() {
-    call<Detail>('tasks.get', { id })
+    // 変更を裏で保存している間は、保存が終わってから読む（古い内容に戻って見えないように）
+    waitSaving(id)
+      .then(() => call<Detail>('tasks.get', { id }))
       .then((d) => {
         if (!main.isConnected) return;
         current = d;

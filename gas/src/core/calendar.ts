@@ -20,9 +20,13 @@ export interface EventContext {
   appUrl: string;
 }
 
-/** 入り量あり：ミカン 5kg×10／なし：苗木 10本 */
-export function itemShortText(i: TaskItem): string {
-  const amount = i.packSize ? `${i.packSize}${i.unit}×${i.quantity}` : i.quantity ? `${i.quantity}${i.unit}` : i.unit;
+/**
+ * 入り量あり：ミカン 5kg×10／なし：苗木 10本。入り量・単位・数量はどれも空でもよい（品名だけの品目もある）。
+ * 画面の品目の表示（web/src/tasks.ts の itemText）もこれを使う
+ */
+export function itemShortText(i: Pick<TaskItem, 'itemName' | 'packSize' | 'unit' | 'quantity'>): string {
+  const q = i.quantity ? String(i.quantity) : '';
+  const amount = i.packSize ? `${i.packSize}${i.unit}${q ? `×${q}` : ''}` : q ? `${q}${i.unit}` : i.unit;
   return `${i.itemName}${amount ? ` ${amount}` : ''}`;
 }
 

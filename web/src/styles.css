@@ -1799,6 +1799,38 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   gap: 10px;
 }
 
+/* 必須が足りないあいだのボタン（押せない） */
+.form-buttons .btn:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  background: #e6e6e6;
+  border: 2px solid #d0d0d0;
+  color: #8a8a8a;
+}
+
+.form .need {
+  margin: 8px 0 0;
+  text-align: center;
+}
+
+.form .need:empty {
+  display: none;
+}
+
+/* 時間指定（時・分）。文字を大きくしていても1行に入らなければ折り返す */
+.inline.wrap {
+  flex-wrap: wrap;
+}
+
+.inline.wrap > select {
+  flex: 1 1 7em;
+  min-width: 0;
+}
+
+.inline.wrap > select:disabled {
+  opacity: 0.5;
+}
+
 .btn.draft-btn {
   background: #fff8e1;
   border: 2px dashed #c9a400;

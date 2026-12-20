@@ -36,7 +36,7 @@ async function logout() {
   navigate('#/login');
 }
 
-/** 上の帯（アプリ名・管理・ログアウト）と、下のタブ（本日・一覧・登録・履歴） */
+/** 上の帯（アプリ名・設定・ログアウト）と、下のタブ（本日・一覧・登録・履歴） */
 function shell(active: string): HTMLElement {
   const me = state.me!;
   const main = h('main', { id: 'main' });
@@ -52,7 +52,10 @@ function shell(active: string): HTMLElement {
         'nav',
         { class: 'nav' },
         h('span', { class: 'me-name' }, me.name),
-        me.role === 'admin' ? h('a', { href: '#/admin', class: active === '#/admin' ? 'nav-link active' : 'nav-link' }, '管理') : null,
+        // 管理者・主担当だけ「設定」を出す（主担当は出荷方法の初期値だけ。2026-12-21 「管理」から名前を変更）
+        me.role === 'admin' || me.role === 'lead'
+          ? h('a', { href: '#/admin', class: active === '#/admin' ? 'nav-link active' : 'nav-link' }, '設定')
+          : null,
         h('button', { class: 'nav-link as-button', onclick: () => void logout() }, 'ログアウト'),
       ),
     ),
@@ -114,7 +117,7 @@ async function route(): Promise<void> {
   const [, page, id, sub] = hash.split('/');
   switch (page) {
     case 'admin':
-      if (state.me!.role !== 'admin') return navigate('#/');
+      if (state.me!.role !== 'admin' && state.me!.role !== 'lead') return navigate('#/');
       await renderAdmin(shell('#/admin'));
       return;
     case 'list':

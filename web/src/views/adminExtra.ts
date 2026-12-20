@@ -1,6 +1,12 @@
-// 管理：現場モニター端末と出荷方法。
+// 設定：出荷方法の初期値（部門ごと）、現場モニター端末、出荷方法。
 import { ApiError, call } from '../api';
-import { deptName, invalidateMasters, state } from '../state';
+import { setCached } from '../cache';
+import { deptName, invalidateMasters, loadMasters, state } from '../state';
+import type { Masters } from '../api';
+
+function setCachedMasters(m: Masters): void {
+  setCached('masters', m);
+}
 import { busy, confirmDialog, h, mount, toast } from '../ui';
 
 interface DeviceRow {
@@ -178,6 +184,60 @@ function deviceRow(d: DeviceRow, reload: () => void): HTMLElement {
     h('div', {}, h('div', { class: 'staff-name' }, d.name), h('div', { class: 'staff-meta' }, `${deptName(d.department)}の本日分を表示${d.active ? '' : '（無効）'}`)),
     h('div', { class: 'staff-actions' }, d.active ? keyBtn : null, toggle),
   );
+}
+
+/**
+ * 出荷方法の初期値（部門ごと）。登録画面で、その部門を選ぶと最初からこの出荷方法が選ばれる（例：果樹はヤマト）。
+ * 管理者はすべての部門、主担当は自分の部門だけ。選んだらすぐ画面に反映し、保存は裏で行う。
+ */
+export function defaultsSection(): HTMLElement {
+  const box = h('section', { class: 'admin-section' }, h('p', { class: 'muted' }, '読み込み中…'));
+  async function draw() {
+    let masters = state.masters;
+    try {
+      masters = await loadMasters();
+    } catch (e) {
+      if (!masters) {
+        mount(box, h('p', { class: 'error-box' }, errMsg(e)));
+        return;
+      }
+    }
+    const me = state.me!;
+    const depts = masters!.departments.filter((d) => me.role === 'admin' || me.departments.includes(d.id));
+    const methods = masters!.shippingMethods.filter((m) => m.active);
+    mount(
+      box,
+      h('h2', { class: 'page-title' }, '出荷方法の初期値'),
+      h('p', { class: 'muted small' }, '登録画面で、その部門を選んだときに最初から選んでおく出荷方法です（受注・社内注文）。'),
+      h(
+        'div',
+        { class: 'staff-list' },
+        depts.map((d) => {
+          const sel = h(
+            'select',
+            { 'aria-label': `${d.name}の出荷方法の初期値` },
+            h('option', { value: '' }, '未定'),
+            methods.map((m) => h('option', { value: m.id, selected: m.id === (d.defaultShippingMethod ?? '') }, m.name)),
+          ) as HTMLSelectElement;
+          sel.addEventListener('change', () => {
+            const before = d.defaultShippingMethod ?? '';
+            d.defaultShippingMethod = sel.value;
+            if (state.masters) setCachedMasters(state.masters);
+            toast(`${d.name}の初期値を「${sel.selectedOptions[0]?.textContent ?? ''}」にしました`);
+            call('settings.defaultShippingMethod', { department: d.id, shippingMethod: sel.value }, { write: true }).catch((e: unknown) => {
+              d.defaultShippingMethod = before;
+              sel.value = before;
+              if (state.masters) setCachedMasters(state.masters);
+              toast(errMsg(e), 'error');
+            });
+          });
+          return h('div', { class: 'staff-row' }, h('div', { class: 'staff-name' }, deptName(d.id)), h('div', { class: 'staff-actions' }, sel));
+        }),
+      ),
+    );
+  }
+  void draw();
+  return box;
 }
 
 export function methodsSection(): HTMLElement {

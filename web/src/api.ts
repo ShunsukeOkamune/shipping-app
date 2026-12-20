@@ -11,7 +11,7 @@ export interface StaffPublic {
 }
 
 export interface Masters {
-  departments: { id: string; name: string; color: string }[];
+  departments: { id: string; name: string; color: string; defaultShippingMethod?: string }[];
   staff: { id: string; name: string; departments: string[]; active: boolean }[];
   shippingMethods: { id: string; name: string; active: boolean }[];
 }

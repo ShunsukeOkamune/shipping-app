@@ -114,18 +114,14 @@ interface ItemInput {
   spare: number;
 }
 
-/** 入り量が必須の部門（果樹は「ミカン 5kg×10」のように箱単位で出す） */
-export const PACK_SIZE_REQUIRED_DEPTS = ['kaju'];
-
 /**
- * 品目の行。品名・単位・数量は必須、入り量は果樹のみ必須、梱包数・予備は任意。
+ * 品目の行。必須は品名だけで、入り量・単位・数量・梱包数・予備は任意（2026-12-21 岡宗さんの指示）。
  * 例：ミカン 入り量5 単位kg 数量10 梱包数5 →「ミカン 5kg×10（5梱包）」
  */
-function items(v: unknown, type: TaskType, dept: string, draft = false): ItemInput[] {
+function items(v: unknown, type: TaskType, draft = false): ItemInput[] {
   if (type === 'work') return [];
   if (draft && (v === undefined || v === null)) return [];
   if (!Array.isArray(v)) throw new AppError('VALIDATION', '品目を入れてください');
-  const needPack = PACK_SIZE_REQUIRED_DEPTS.includes(dept);
   const list = v
     .map((raw, i): ItemInput | null => {
       const r = (raw ?? {}) as Input;
@@ -138,10 +134,8 @@ function items(v: unknown, type: TaskType, dept: string, draft = false): ItemInp
       const spare = num(r.spare, `${no}予備`);
       // 何も入っていない行は無視する
       if (!itemName && !packSize && !quantity && !unit && !packageCount && !spare) return null;
+      // 必須は品名だけ（注文内容があいまいなときも登録できるように。2026-12-21 岡宗さんの指示）
       if (!itemName) throw new AppError('VALIDATION', `${no}品名を入力してください`);
-      if (needPack && !packSize) throw new AppError('VALIDATION', `${no}入り量を入れてください（例：5kg箱なら 5）`);
-      if (!unit) throw new AppError('VALIDATION', `${no}単位を入れてください（例：kg、本）`);
-      if (!quantity) throw new AppError('VALIDATION', `${no}数量を入れてください`);
       return { itemName, packSize, unit, quantity, packageCount, spare };
     })
     .filter((x): x is ItemInput => x !== null);
@@ -286,7 +280,7 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   // 仮登録（受注・社内注文だけ）
   const draft = p.draft === true && type !== 'work';
   const f = fields(deps, type, p, [], draft);
-  const list = items(p.items, type, f.department, draft);
+  const list = items(p.items, type, draft);
   const now = deps.now().toISOString();
   const task: Task = {
     id: nextTaskId(deps),
@@ -323,7 +317,7 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   const register = task.status === 'draft' && p.register === true;
   const draft = task.status === 'draft' && !register;
   const f = fields(deps, task.type, p, task.assignees, draft);
-  const list = items(p.items, task.type, f.department, draft);
+  const list = items(p.items, task.type, draft);
 
   const before: Partial<Task> & { items?: ItemInput[] } = {};
   const after: Partial<Task> & { items?: ItemInput[] } = {};

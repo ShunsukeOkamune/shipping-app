@@ -93,7 +93,8 @@ export const SHEETS = {
   departments: {
     name: 'Departments',
     key: 'id',
-    columns: { id: 's', name: 's', color: 's', sort: 'n' },
+    // defaultShippingMethod：登録画面で最初に選んでおく出荷方法（設定画面で管理者・主担当が選ぶ。2026-12-21 追加）
+    columns: { id: 's', name: 's', color: 's', sort: 'n', defaultShippingMethod: 's' },
   },
   shippingMethods: {
     name: 'ShippingMethods',
