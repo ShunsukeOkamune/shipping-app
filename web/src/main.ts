@@ -1,7 +1,11 @@
 // 画面の入口。ログイン状態を確かめて、URLの # の後ろで画面を切り替える。
 import { apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
 import { IS_DEV_SCREEN } from './ns';
+import { enablePullToRefresh } from './pull';
 import './styles.css';
+
+// iPhone・iPad のホーム画面アプリでも、下に引っ張って読み込み直せるようにする（試験用に ?pull を付けると、ほかの端末でも動く）
+enablePullToRefresh(location.search.includes('pull'));
 
 // 開発用の画面は、タブやホーム画面の名前でも分かるようにする
 if (IS_DEV_SCREEN) document.title = '出荷管理（開発用）';
