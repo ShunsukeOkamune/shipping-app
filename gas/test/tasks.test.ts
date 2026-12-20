@@ -223,11 +223,28 @@ describe('現場モニター', () => {
     ok('tasks.create', { ...orderInput, customerName: '山林の店', department: 'sanrin' }, staff);
   });
   it('鍵でログインでき、自分の部門の本日分だけが見え、取引先・送り先名は見えて受付経路は見えない', () => {
-    const r = ok('tasks.list', { scope: 'open' }, deviceToken);
+    const r = ok('tasks.list', {}, deviceToken);
     expect(r.tasks).toHaveLength(1);
     expect(r.tasks[0].customerName).toBe('果樹の店');
     expect(r.tasks[0].shipToName).toBe('安芸青果 様');
     expect(r.tasks[0].channel).toBe('');
+  });
+  it('これからの予定と履歴も、自分の部門の分だけ見られる（ほかの部門を指定しても自分の部門）', () => {
+    ok('tasks.create', { ...orderInput, customerName: '来週の店', shipDate: '2026-12-28' }, staff);
+    const open = ok('tasks.list', { scope: 'open', department: 'sanrin' }, deviceToken);
+    expect(open.tasks.map((t: any) => t.customerName)).toHaveLength(2);
+    expect(open.tasks.every((t: any) => t.department === 'kaju')).toBe(true);
+    expect(open.tasks.every((t: any) => t.channel === '')).toBe(true);
+    const t = env.db.tasks.rows.find((x: any) => x.customerName === '果樹の店');
+    ok('tasks.transition', { id: t.id, action: 'set', to: 'shipped', from: 'todo' }, deviceToken);
+    ok('tasks.transition', {
+      id: env.db.tasks.rows.find((x: any) => x.customerName === '山林の店').id,
+      action: 'set',
+      to: 'shipped',
+      from: 'todo',
+    }, staff);
+    const closed = ok('tasks.list', { scope: 'closed' }, deviceToken);
+    expect(closed.tasks.map((x: any) => x.customerName)).toEqual(['果樹の店']);
   });
   it('工程は進められるが、登録・キャンセル・管理はできない', () => {
     const t = env.db.tasks.rows[0];

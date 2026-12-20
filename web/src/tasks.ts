@@ -4,6 +4,7 @@ import {
   canCancel,
   FLOWS,
   isClosed,
+  isCompleted,
   nextStatuses,
   selectableStatuses,
   STATUS_LABELS,
@@ -13,7 +14,7 @@ import { ApiError, call } from './api';
 import { deptName, state } from './state';
 import { confirmDialog, h, toast } from './ui';
 
-export { canCancel, FLOWS, isClosed, nextStatuses, selectableStatuses, STATUS_LABELS, TYPE_LABELS };
+export { canCancel, FLOWS, isClosed, isCompleted, nextStatuses, selectableStatuses, STATUS_LABELS, TYPE_LABELS };
 export type { TaskItem, TaskStatus, TaskType };
 
 export interface TaskView {
@@ -188,7 +189,12 @@ export function applyPending(list: TaskView[]): TaskView[] {
   });
 }
 
-export function setStatus(t: TaskView, to: TaskStatus, onChanged: OnChanged, opts: { undo?: boolean } = {}): void {
+export function setStatus(
+  t: TaskView,
+  to: TaskStatus,
+  onChanged: OnChanged,
+  opts: { undo?: boolean; undoMs?: number } = {},
+): void {
   const from = t.status;
   if (from === to) return;
   pending.set(t.id, to);
@@ -197,8 +203,10 @@ export function setStatus(t: TaskView, to: TaskStatus, onChanged: OnChanged, opt
   else justStamped.delete(t.id);
   onChanged({ ...t, status: to });
   if (opts.undo !== false) {
-    toastUndo(`${taskHeading(t)}：${STATUS_LABELS[to]}にしました`, () =>
-      setStatus({ ...t, status: to }, from, onChanged, { undo: false }),
+    toastUndo(
+      `${taskHeading(t)}：${STATUS_LABELS[to]}にしました`,
+      () => setStatus({ ...t, status: to }, from, onChanged, { undo: false }),
+      opts.undoMs,
     );
   } else {
     toast(`${STATUS_LABELS[to]}に戻しました`);
@@ -226,7 +234,11 @@ export function setStatus(t: TaskView, to: TaskStatus, onChanged: OnChanged, opt
 }
 
 /** 状態を横並びのボタンで選ぶ。今の状態が色付きになる */
-export function statusBar(t: TaskView, onChanged: OnChanged, opts: { big?: boolean; confirm?: boolean } = {}): HTMLElement | null {
+export function statusBar(
+  t: TaskView,
+  onChanged: OnChanged,
+  opts: { big?: boolean; confirmBack?: boolean; undoMs?: number } = {},
+): HTMLElement | null {
   const options = selectableStatuses(t);
   if (!options.length) return null;
   return h(
@@ -242,9 +254,17 @@ export function statusBar(t: TaskView, onChanged: OnChanged, opts: { big?: boole
           onclick: async (ev: Event) => {
             ev.stopPropagation();
             if (s === t.status) return;
-            // 現場モニターは離れた所から押すので、確認してから変える
-            if (opts.confirm && !(await confirmDialog(`「${taskHeading(t)}」を\n「${STATUS_LABELS[s]}」にしますか？`, `${STATUS_LABELS[s]}にする`))) return;
-            setStatus(t, s, onChanged);
+            // 現場モニターは、前の状態に戻すときだけ確認する（進めるときはすぐ変える）
+            const flow = FLOWS[t.type];
+            const back = flow.indexOf(s) < flow.indexOf(t.status);
+            if (
+              opts.confirmBack &&
+              back &&
+              !(await confirmDialog(`「${taskHeading(t)}」を\n「${STATUS_LABELS[s]}」に戻しますか？`, `${STATUS_LABELS[s]}に戻す`))
+            ) {
+              return;
+            }
+            setStatus(t, s, onChanged, { undoMs: opts.undoMs });
           },
         },
         STATUS_LABELS[s],
@@ -255,7 +275,7 @@ export function statusBar(t: TaskView, onChanged: OnChanged, opts: { big?: boole
 
 let undoTimer = 0;
 /** 「元に戻す」付きのお知らせ */
-export function toastUndo(message: string, undo: () => void): void {
+export function toastUndo(message: string, undo: () => void, ms = 10_000): void {
   document.getElementById('undo-bar')?.remove();
   const bar = h(
     'div',
@@ -275,13 +295,13 @@ export function toastUndo(message: string, undo: () => void): void {
   );
   document.body.append(bar);
   clearTimeout(undoTimer);
-  undoTimer = window.setTimeout(() => bar.remove(), 10_000);
+  undoTimer = window.setTimeout(() => bar.remove(), ms);
 }
 
 /** キャンセルの確認つき操作 */
 export async function cancelTask(t: TaskView): Promise<TaskView | null> {
   const ok = await confirmDialog(
-    `「${taskHeading(t)}」をキャンセルにしますか？\n間違えた場合は詳細画面の「1段戻す」で元に戻せます。`,
+    `「${taskHeading(t)}」をキャンセルにしますか？\n間違えた場合は詳細画面の「キャンセルを取り消す」で元に戻せます。`,
     'キャンセルにする',
     true,
   );
@@ -319,13 +339,13 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
       ),
       statusPill(t.status),
     ),
-    h('h3', { class: 'task-title' }, isClosed(t) ? h('span', { class: 'check-mark', 'aria-hidden': 'true' }, '✓') : null, taskHeading(t)),
+    h('h3', { class: 'task-title' }, taskHeading(t)),
     t.items.length ? h('ul', { class: 'task-items' }, t.items.map((i) => h('li', {}, itemText(i)))) : null,
     meta.length ? h('p', { class: 'task-meta' }, meta.join('　')) : null,
     t.fieldNote ? h('p', { class: 'task-note' }, t.fieldNote) : null,
     statusBar(t, onChanged),
-    // 「済」のハンコ。見た目は本日・一覧（.checklist）の中だけで出す
-    isClosed(t) ? doneStamp(t.id) : null,
+    // 「済」のハンコ。本日・一覧・履歴（.checklist）の中だけで出す。キャンセルには付けない
+    isCompleted(t) ? doneStamp(t.id) : null,
   );
 }
 

@@ -1,4 +1,4 @@
-﻿// 詳細：全項目、明細、状態の変更（横並びボタン・1段戻す・キャンセル）、変更履歴。
+﻿// 詳細：全項目、明細、状態の変更（横並びボタン・キャンセル・キャンセルの取り消し）、変更履歴。
 // 前回開いたときの内容をすぐ表示し、裏で最新に読み直す。
 import { normalizeStatus } from '../../../gas/src/core/workflow';
 import { call } from '../api';
@@ -79,7 +79,7 @@ function historyText(e: HistoryEntry): string {
   const b = e.before ?? {};
   if (e.action === 'task.create') return '登録';
   if (e.action === 'task.transition') {
-    const op = a.op === 'back' ? '（1段戻す）' : a.op === 'cancel' ? '（キャンセル）' : '';
+    const op = a.op === 'back' ? '（戻す）' : a.op === 'cancel' ? '（キャンセル）' : '';
     return `${statusLabel(b.status)} → ${statusLabel(a.status)}${op}`;
   }
   if (e.action === 'task.update') {
@@ -127,22 +127,25 @@ export function renderDetail(main: HTMLElement, id: string): void {
   }
 
   function draw({ task: t, history: entries, canBack }: Detail, stale: boolean) {
-    const backBtn = canBack
-      ? h(
-          'button',
-          {
-            class: 'btn',
-            onclick: async () => {
-              const ok = await confirmDialog(`「${STATUS_LABELS[t.status]}」から1段戻しますか？`, '1段戻す');
-              if (!ok) return;
-              const r = await transition(t, 'back');
-              if (r) toast(`${STATUS_LABELS[r.status]}に戻しました`);
-              onChanged(r ?? undefined);
+    // 状態を戻すときは横並びのボタンを押せばよいので「1段戻す」は置かない（岡宗さんの指示）。
+    // キャンセル中は横並びのボタンが使えないので、「キャンセルを取り消す」だけ出す
+    const backBtn =
+      canBack && t.status === 'cancelled'
+        ? h(
+            'button',
+            {
+              class: 'btn',
+              onclick: async () => {
+                const ok = await confirmDialog('キャンセルを取り消して、元の状態に戻しますか？', 'キャンセルを取り消す');
+                if (!ok) return;
+                const r = await transition(t, 'back');
+                if (r) toast(`${STATUS_LABELS[r.status]}に戻しました`);
+                onChanged(r ?? undefined);
+              },
             },
-          },
-          t.status === 'cancelled' ? 'キャンセルを取り消す' : '1段戻す',
-        )
-      : null;
+            'キャンセルを取り消す',
+          )
+        : null;
     const cancelBtn = canCancel(t)
       ? h(
           'button',

@@ -418,7 +418,8 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   let scope = p.scope === 'today' || p.scope === 'closed' ? p.scope : 'open';
   let dept = typeof p.department === 'string' && p.department ? p.department : '';
   if (ctx.device) {
-    scope = 'today';
+    // 現場モニターは自分の部門だけ。本日・これからの予定（open）・履歴（closed）を見られる。指定がなければ本日
+    if (p.scope === undefined) scope = 'today';
     dept = ctx.device.department;
   }
   const types = Array.isArray(p.types) ? p.types.filter(isTaskType) : [];

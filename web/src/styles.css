@@ -737,13 +737,6 @@ body.monitor-mode {
   }
 }
 
-.check-mark {
-  display: inline-block;
-  color: #2e7d32;
-  font-weight: 700;
-  margin-right: 6px;
-  text-decoration: none;
-}
 
 .task-top,
 .task-head {
@@ -1378,6 +1371,120 @@ body.monitor-mode .mon-card > .status-bar.big .seg {
   font-weight: 700;
   padding: 6px 12px;
   cursor: pointer;
+}
+
+/* 本日・これからの予定・履歴の切り替え */
+.mon-head {
+  align-items: center;
+}
+
+.mon-dept {
+  flex: 0 0 auto;
+}
+
+.mon-tabs {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+
+.mon-tab {
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  padding: 6px 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.mon-tab.active {
+  background: #fff;
+  color: var(--green-dark);
+  border-color: #fff;
+}
+
+/* 履歴の絞り込み */
+.mon-tools:empty {
+  display: none;
+}
+
+.mon-hist-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 16px 0;
+  flex-wrap: wrap;
+}
+
+.mon-chip {
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 700;
+  padding: 8px 16px;
+  min-height: 48px;
+  cursor: pointer;
+}
+
+.mon-chip.active {
+  border-color: var(--green-dark);
+  background: #e8f5e9;
+  color: var(--green-dark);
+}
+
+.mon-chip.primary {
+  background: var(--green-dark);
+  border-color: var(--green-dark);
+  color: #fff;
+}
+
+.mon-search {
+  flex: 1;
+  min-width: 200px;
+  font-size: 1.1rem;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.mon-card-date {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.mon-card-top:empty {
+  display: none;
+}
+
+/* これからの予定の日付見出し */
+.mon-group-title {
+  font-size: 1.25rem;
+  margin: 14px 0 6px;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.mon-group-title.late {
+  color: var(--danger);
+}
+
+.mon-group-title .count {
+  font-size: 1rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.mon-list.two-cols > .mon-group-title {
+  grid-column: 1 / -1;
 }
 
 /* 横に2枚ずつ並べる */

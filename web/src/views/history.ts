@@ -23,7 +23,8 @@ export function renderHistory(main: HTMLElement): void {
   ) as HTMLSelectElement;
   const q = h('input', { type: 'search', placeholder: '取引先・件名・品目で探す', 'aria-label': 'キーワード' }) as HTMLInputElement;
   const submit = h('button', { type: 'submit', class: 'btn primary' }, '探す');
-  const body = h('div', {});
+  // 本日・一覧と同じく、終わったものは消し線と「済」のハンコで出す
+  const body = h('div', { class: 'checklist' });
 
   async function search() {
     try {
