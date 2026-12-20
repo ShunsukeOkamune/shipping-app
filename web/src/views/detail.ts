@@ -192,10 +192,17 @@ export function renderDetail(main: HTMLElement, id: string): void {
               'div',
               { class: 'note-box' },
               h('p', {}, '仮登録です。出荷予定日・品目などが決まったら本登録してください。'),
-              h('a', { class: 'btn primary block', href: `#/task/${t.id}/edit` }, '内容を確認して本登録する'),
+              h('a', { class: 'btn primary block', href: `#/task/${t.id}/edit` }, '内容を変更して本登録する'),
             )
           : null,
-        h('div', { class: 'detail-actions' }, backBtn, cancelBtn, t.status !== 'cancelled' ? h('a', { class: 'btn', href: `#/task/${t.id}/edit` }, '内容を変更') : null),
+        // 仮登録は上の緑のボタンから変更するので「内容を変更」は出さない（2026-12-21 岡宗さんの指示）
+        h(
+          'div',
+          { class: 'detail-actions' },
+          backBtn,
+          cancelBtn,
+          t.status !== 'cancelled' && t.status !== 'draft' ? h('a', { class: 'btn', href: `#/task/${t.id}/edit` }, '内容を変更') : null,
+        ),
         t.items.length ? h('div', { class: 'card' }, h('h2', { class: 'section-title first' }, '品目'), itemsList(t, 'task-items big')) : null,
         h(
           'dl',

@@ -1817,6 +1817,39 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   display: none;
 }
 
+/* 時間指定のボタン（引取・配達）。全部見えるように折り返して並べる */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.chips .chip,
+.chips .chip-more {
+  min-height: 44px;
+  min-width: 4.2em;
+  padding: 6px 8px;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  color: inherit;
+}
+
+.chips .chip-more {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.chips .chip.on,
+.chips .chip-more.on {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+  font-weight: 700;
+}
+
 /* 時間指定（時・分）。文字を大きくしていても1行に入らなければ折り返す */
 .inline.wrap {
   flex-wrap: wrap;

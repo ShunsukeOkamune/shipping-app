@@ -214,30 +214,56 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       mount(timeBox, field('時間指定', sel));
       return;
     }
-    // 引取・配達：時と分を選ぶ（スマホの時計の画面は、文字を大きくしていると枠からはみ出すため使わない）
+    // 引取・配達：時と分をボタンで選ぶ（2026-12-21 岡宗さんの指示）
+    // スマホの時計の画面は文字を大きくすると枠からはみ出し、一覧から選ぶ形は上下にスワイプが要るため、
+    // よく使う時刻をボタンで全部見せる。それ以外は「ほか」から選ぶ
     if (!/^\d{2}:\d{2}$/.test(time)) time = '';
-    const [hh, mm] = time ? time.split(':') : ['', ''];
-    const hour = h(
-      'select',
-      { name: 'deliveryHour', 'aria-label': '時' },
-      h('option', { value: '' }, 'なし'),
-      Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0')).map((x) => h('option', { value: x, selected: x === hh }, `${Number(x)}時`)),
-    ) as HTMLSelectElement;
-    const minutes = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
-    if (mm && !minutes.includes(mm)) minutes.push(mm);
-    const minute = h(
-      'select',
-      { name: 'deliveryMinute', 'aria-label': '分' },
-      minutes.sort().map((x) => h('option', { value: x, selected: x === (mm || '00') }, `${x}分`)),
-    ) as HTMLSelectElement;
-    const sync = () => {
-      minute.disabled = !hour.value;
-      time = hour.value ? `${hour.value}:${minute.value}` : '';
+    let [hh, mm] = time ? time.split(':') : ['', '00'];
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const hourBox = h('div', { class: 'chips' });
+    const minuteBox = h('div', { class: 'chips' });
+    const drawPicker = () => {
+      time = hh ? `${hh}:${mm}` : '';
+      mount(
+        hourBox,
+        ...chipGroup(
+          [{ value: '', label: 'なし' }, ...[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((n) => ({ value: pad(n), label: `${n}時` }))],
+          Array.from({ length: 24 }, (_, n) => ({ value: pad(n), label: `${n}時` })),
+          hh,
+          '時',
+          (x) => {
+            hh = x;
+            drawPicker();
+          },
+        ),
+      );
+      mount(
+        minuteBox,
+        ...(hh
+          ? chipGroup(
+              ['00', '15', '30', '45'].map((x) => ({ value: x, label: `${x}分` })),
+              Array.from({ length: 12 }, (_, n) => ({ value: pad(n * 5), label: `${pad(n * 5)}分` })),
+              mm,
+              '分',
+              (x) => {
+                mm = x;
+                drawPicker();
+              },
+            )
+          : []),
+      );
     };
-    hour.addEventListener('change', sync);
-    minute.addEventListener('change', sync);
-    sync();
-    mount(timeBox, h('div', { class: 'field' }, h('span', { class: 'field-label' }, '時間指定'), h('div', { class: 'inline wrap' }, hour, minute)));
+    drawPicker();
+    mount(
+      timeBox,
+      h(
+        'div',
+        { class: 'field' },
+        h('span', { class: 'field-label' }, '時間指定'),
+        hourBox,
+        minuteBox,
+      ),
+    );
   }
   drawTime();
 
@@ -606,6 +632,42 @@ function valuesOf(p: Record<string, unknown>): Partial<TaskView> {
       }));
   }
   return out;
+}
+
+/**
+ * よく使う値をボタンで並べ、それ以外は「ほか」の選択肢から選ぶ。
+ * 今の値がボタンにないときは「ほか」の方に選ばれた状態で出す
+ */
+function chipGroup(
+  common: { value: string; label: string }[],
+  all: { value: string; label: string }[],
+  current: string,
+  unit: string,
+  pick: (v: string) => void,
+): HTMLElement[] {
+  const buttons = common.map((c) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `chip${c.value === current ? ' on' : ''}`,
+        'aria-pressed': c.value === current ? 'true' : 'false',
+        onclick: () => pick(c.value),
+      },
+      c.label,
+    ),
+  );
+  const inCommon = common.some((c) => c.value === current);
+  const more = h(
+    'select',
+    { class: `chip-more${inCommon ? '' : ' on'}`, 'aria-label': `ほかの${unit}` },
+    h('option', { value: '', selected: inCommon }, 'ほか'),
+    all.filter((a) => !common.some((c) => c.value === a.value)).map((a) => h('option', { value: a.value, selected: !inCommon && a.value === current }, a.label)),
+  ) as HTMLSelectElement;
+  more.addEventListener('change', () => {
+    if (more.value) pick(more.value);
+  });
+  return [...buttons, more];
 }
 
 /** 全角の数字を半角にする（音声入力やかな入力で全角になることがある） */
