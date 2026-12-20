@@ -11,6 +11,7 @@ export const PROP = {
   ENV: 'ENV',
   BACKUP_FOLDER_ID: 'BACKUP_FOLDER_ID',
   APP_URL: 'APP_URL',
+  CALENDAR_ID: 'CALENDAR_ID',
 } as const;
 
 export function props(): GoogleAppsScript.Properties.Properties {

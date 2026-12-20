@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { eventSpec, taskUrl, type EventContext } from '../src/core/calendar';
+import type { Task, TaskItem } from '../src/core/types';
+
+function task(p: Partial<Task> = {}): Task {
+  return {
+    id: 'T00001',
+    type: 'order',
+    title: '',
+    department: 'kaju',
+    status: 'todo',
+    shipDate: '2026-12-24',
+    startDate: '',
+    deliveryDate: '',
+    orderDate: '',
+    customerName: '山田商店',
+    shipToName: '山田商店 安芸店',
+    shippingMethod: 'yamato',
+    assignees: ['S002'],
+    channel: '',
+    sourceLink: '',
+    fieldNote: '',
+    freeeOrderId: '',
+    freeeDeliveryId: '',
+    freeeSyncStatus: '',
+    calendarEventId: '',
+    createdBy: 'S001',
+    createdAt: '',
+    completedBy: '',
+    completedAt: '',
+    updatedAt: '',
+    version: 1,
+    ...p,
+  };
+}
+
+function item(p: Partial<TaskItem> = {}): TaskItem {
+  return {
+    id: 'T00001-1',
+    taskId: 'T00001',
+    itemName: 'ミカン',
+    packSize: 5,
+    unit: 'kg',
+    quantity: 10,
+    packageCount: 10,
+    spare: 0,
+    freeeOrderLineId: '',
+    ...p,
+  };
+}
+
+const ctx: EventContext = {
+  departmentName: (id) => ({ kaju: '果樹', sanrin: '山林' })[id] ?? '',
+  shippingMethodName: (id) => ({ yamato: 'ヤマト運輸' })[id] ?? '',
+  staffName: (id) => ({ S002: '岡宗花子' })[id] ?? '',
+  appUrl: 'https://example.github.io/shipping-app/',
+};
+
+describe('eventSpec', () => {
+  it('受注出荷は種別を省き、部門・取引先・1つ目の品目を名前にする', () => {
+    const s = eventSpec(task(), [item(), item({ id: 'T00001-2', itemName: 'ユズ' })], ctx)!;
+    expect(s.title).toBe('［果樹］山田商店 ミカン 5kg×10 他1件');
+    expect(s.start).toBe('2026-12-24');
+    expect(s.end).toBe('2026-12-24');
+    expect(s.description).toContain('状態：未着手');
+    expect(s.description).toContain('送り先：山田商店 安芸店');
+    expect(s.description).toContain('出荷方法：ヤマト運輸');
+    expect(s.description).toContain('・ミカン 5kg×10（10梱包）');
+    expect(s.description).toContain('担当：岡宗花子');
+    expect(s.description).toContain('https://example.github.io/shipping-app/#/task/T00001');
+  });
+
+  it('自社出荷・作業タスクは種別を付け、件名を使う', () => {
+    const own = eventSpec(task({ type: 'own', title: '直売所へ', customerName: '' }), [item({ packSize: 0, unit: '本', quantity: 20 })], ctx)!;
+    expect(own.title).toBe('［自社出荷］［果樹］直売所へ ミカン 20本');
+    const work = eventSpec(task({ type: 'work', title: '剪定', department: 'sanrin', customerName: '', shipToName: '', shippingMethod: '' }), [], ctx)!;
+    expect(work.title).toBe('［作業タスク］［山林］剪定');
+    expect(work.description).not.toContain('送り先');
+  });
+
+  it('作業中の作業タスクは、始めた日から予定日までの期間にする', () => {
+    const t = task({ type: 'work', title: '剪定', status: 'doing', startDate: '2026-12-20' });
+    const s = eventSpec(t, [], ctx)!;
+    expect(s.start).toBe('2026-12-20');
+    expect(s.end).toBe('2026-12-24');
+    // 予定日を過ぎてから始めたときは予定日だけ
+    expect(eventSpec({ ...t, startDate: '2026-12-26' }, [], ctx)!.start).toBe('2026-12-24');
+    // 出荷系は作業中でも出荷予定日だけ
+    expect(eventSpec(task({ status: 'doing', startDate: '2026-12-20' }), [], ctx)!.start).toBe('2026-12-24');
+  });
+
+  it('終わったものは先頭に✓を付け、キャンセルは載せない', () => {
+    expect(eventSpec(task({ status: 'shipped' }), [item()], ctx)!.title).toBe('✓［果樹］山田商店 ミカン 5kg×10');
+    expect(eventSpec(task({ status: 'done' }), [item()], ctx)!.title.startsWith('✓')).toBe(false);
+    expect(eventSpec(task({ type: 'work', title: '剪定', status: 'done' }), [], ctx)!.title.startsWith('✓')).toBe(true);
+    expect(eventSpec(task({ status: 'cancelled' }), [item()], ctx)).toBeNull();
+  });
+
+  it('アプリのURLがなければリンクを入れない', () => {
+    expect(eventSpec(task(), [], { ...ctx, appUrl: '' })!.description).not.toContain('#/task/');
+  });
+});
+
+describe('taskUrl', () => {
+  it('末尾の / や # を整える', () => {
+    expect(taskUrl('https://a.example/app', 'T1')).toBe('https://a.example/app/#/task/T1');
+    expect(taskUrl('https://a.example/app/#/', 'T1')).toBe('https://a.example/app/#/task/T1');
+  });
+});

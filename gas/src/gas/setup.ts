@@ -1,6 +1,7 @@
 // 初期設定用の関数。GASのエディタから手で実行する（docs/setup.md 参照）。
 import { createStaff } from '../handlers/admin';
 import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS, SHEETS, type SheetDef } from '../schema';
+import { syncAllTasks } from './calendar';
 import { createDb, gasCrypto, openSpreadsheet, PROP, props, requireProp } from './platform';
 
 /** スクリプトプロパティの初期値を入れる（PIN_PEPPER は一度作ったら変えない） */
@@ -104,6 +105,39 @@ export function backupSpreadsheet(): void {
   const stamp = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmm');
   file.makeCopy(`${file.getName()}_バックアップ_${stamp}`, DriveApp.getFolderById(folderId));
   console.log('バックアップを保存しました');
+}
+
+const DEFAULT_APP_URL = 'https://shunsukeokamune.github.io/shipping-app/';
+
+/**
+ * 共有カレンダーを用意し、今あるタスクを載せる。何度実行しても同じ結果になる。
+ * - CALENDAR_ID が未設定なら、カレンダー「出荷予定」（開発用は「出荷予定（開発用）」）を作って登録する
+ * - 初回はカレンダーの権限の承認画面が出る
+ */
+export function setupCalendar(): void {
+  const p = props();
+  if (!p.getProperty(PROP.APP_URL)) p.setProperty(PROP.APP_URL, DEFAULT_APP_URL);
+  let id = p.getProperty(PROP.CALENDAR_ID);
+  if (id && !CalendarApp.getCalendarById(id)) {
+    throw new Error('CALENDAR_ID のカレンダーが見つかりません。IDを確かめるか、プロパティを消してから実行し直してください');
+  }
+  if (!id) {
+    const name = p.getProperty(PROP.ENV) === 'prod' ? '出荷予定' : '出荷予定（開発用）';
+    const cal = CalendarApp.createCalendar(name, {
+      timeZone: 'Asia/Tokyo',
+      summary: '出荷タスク管理アプリが自動で書き込みます。手で編集しても、アプリで変更すると上書きされます。',
+    });
+    id = cal.getId();
+    p.setProperty(PROP.CALENDAR_ID, id);
+    console.log(`カレンダー「${name}」を作成しました`);
+  }
+  resyncCalendar();
+}
+
+/** すべてのタスクをカレンダーに合わせ直す（予定を手で消してしまったときなど） */
+export function resyncCalendar(): void {
+  const r = syncAllTasks(createDb(openSpreadsheet()));
+  console.log(`カレンダーに反映しました（新しく載せた ${r.created}件・載せ直した ${r.updated}件・外した ${r.removed}件）`);
 }
 
 /** 時間主導トリガーを設定する。何度実行しても重複しない */

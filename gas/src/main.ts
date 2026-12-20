@@ -1,10 +1,29 @@
 // GAS の入口。Webアプリとして公開し、画面（PWA）からの POST を受ける。
+import { createCalendarHooks } from './gas/calendar';
 import { createDeps, gasPlatform } from './gas/platform';
-import { backupSpreadsheet, createFirstAdmin, initProperties, installTriggers, setup } from './gas/setup';
+import {
+  backupSpreadsheet,
+  createFirstAdmin,
+  initProperties,
+  installTriggers,
+  resyncCalendar,
+  setup,
+  setupCalendar,
+} from './gas/setup';
 import { handle } from './router';
 
 // build.mjs がこの一覧を読み、GASのトップレベル関数として書き出す
-export const GLOBALS = ['doGet', 'doPost', 'setup', 'initProperties', 'createFirstAdmin', 'backupSpreadsheet', 'installTriggers'];
+export const GLOBALS = [
+  'doGet',
+  'doPost',
+  'setup',
+  'initProperties',
+  'createFirstAdmin',
+  'backupSpreadsheet',
+  'installTriggers',
+  'setupCalendar',
+  'resyncCalendar',
+];
 
 function json(obj: unknown): GoogleAppsScript.Content.TextOutput {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
@@ -20,6 +39,8 @@ export function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Cont
   let deps;
   try {
     deps = createDeps();
+    // カレンダーへの反映。失敗してもタスクの操作は止めない（handlers/tasks.ts の runHooks）
+    deps.hooks = createCalendarHooks(deps.db);
   } catch (err) {
     console.error(err);
     return json({ ok: false, error: { code: 'SERVER_ERROR', message: 'サーバーの設定が終わっていません。管理者に連絡してください' } });
@@ -28,4 +49,4 @@ export function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Cont
   return json(handle(body, deps, gasPlatform, (m) => console.error(m)));
 }
 
-export { setup, initProperties, createFirstAdmin, backupSpreadsheet, installTriggers };
+export { setup, initProperties, createFirstAdmin, backupSpreadsheet, installTriggers, setupCalendar, resyncCalendar };
