@@ -4,6 +4,7 @@ import { ApiError, call, setToken } from '../api';
 import { deptName, loadMasters, state } from '../state';
 import {
   applyPending,
+  doneStamp,
   fmtDate,
   isClosed,
   itemText,
@@ -11,6 +12,7 @@ import {
   replaceTask,
   statusBar,
   statusPill,
+  stickyPlaces,
   typeBadge,
   type TaskList,
   type TaskView,
@@ -177,14 +179,26 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     }
   }
 
+  // 押したカードは、終わってもその日のうちは元の場所・順番にとどめる（紙のチェックリストのように）。
+  // 日付ごとに覚えるので、日付が変わると終わったものは下にまとまる
+  let sticky: ReturnType<typeof stickyPlaces> | null = null;
+  let stickyDay = '';
+
   function draw(r: TaskList) {
     dateEl.textContent = fmtDate(r.today);
+    if (stickyDay !== r.today) {
+      sticky = stickyPlaces(`monitor.${r.today}`);
+      stickyDay = r.today;
+    }
     const tasks = applyPending(r.tasks);
-    const open = tasks.filter((t) => !isClosed(t));
-    const closed = tasks.filter((t) => isClosed(t));
+    const placed = tasks.map((t) => ({ t, s: sticky!.place(t.id, isClosed(t) ? 'closed' : 'open') }));
+    const open = placed.filter((x) => x.s === 'open').map((x) => x.t);
+    const closed = placed.filter((x) => x.s === 'closed').map((x) => x.t);
+    const left = open.filter((t) => !isClosed(t)).length;
     mount(
       list,
-      ...(open.length ? open.map((t) => card(t)) : [h('p', { class: 'mon-empty' }, '残っている予定はありません')]),
+      ...open.map((t) => card(t)),
+      left ? null : h('p', { class: 'mon-empty' }, '残っている予定はありません'),
       closed.length ? h('h2', { class: 'mon-closed-title' }, `終わったもの（${closed.length}件）`) : null,
       closed.length ? h('div', { class: 'mon-closed' }, closed.map((t) => card(t))) : null,
     );
@@ -192,6 +206,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
 
   /** 押した瞬間に表示を変え、保存は裏で行う（失敗したら読み直す） */
   function onChanged(updated?: TaskView) {
+    if (updated) sticky?.keep(updated.id);
     if (updated && current) {
       current = { ...current, tasks: replaceTask(current.tasks, updated) };
       draw(current);
@@ -207,6 +222,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     return h(
       'h3',
       { class: 'mon-title' },
+      isClosed(t) ? h('span', { class: 'check-mark', 'aria-hidden': 'true' }, '✓') : null,
       t.type === 'order' ? part('注', t.customerName) : part(null, t.title),
       t.shipToName ? part('納', t.shipToName) : null,
       t.shippingMethod ? part(null, methodName(t.shippingMethod)) : null,
@@ -230,6 +246,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         // 品目は1つずつ改行する
         t.items.length ? h('ul', { class: 'mon-items' }, t.items.map((i) => h('li', {}, itemText(i)))) : null,
         meta ? h('p', { class: 'mon-meta' }, meta) : null,
+        isClosed(t) ? doneStamp(t.id) : null,
       ),
       // 状態のボタンはカードの右側に置く
       statusBar(t, onChanged, { big: true, confirm: true }) ?? h('div', { class: 'mon-side' }, statusPill(t.status)),

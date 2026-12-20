@@ -329,7 +329,8 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
   );
 }
 
-function doneStamp(id: string): HTMLElement {
+/** 「済」のハンコ。終わりにした直後の1回だけ「ポン」の動きを付ける（現場モニターでも使う） */
+export function doneStamp(id: string): HTMLElement {
   const pop = justStamped.delete(id);
   return h('span', { class: `done-stamp${pop ? ' pop' : ''}`, 'aria-hidden': 'true' }, '済');
 }
