@@ -1,4 +1,4 @@
-﻿// タスクの登録・変更・工程・一覧・現場モニターを API 経由で試す。
+// タスクの登録・変更・工程・一覧・現場モニターを API 経由で試す。
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createStaff } from '../src/handlers/admin';
 import { handle } from '../src/router';
@@ -61,8 +61,8 @@ describe('登録', () => {
     expect(work.customerName).toBe('');
   });
   it('必須項目が足りないと日本語のエラーになる', () => {
-    expect(call('tasks.create', { ...orderInput, customerName: '' }, staff).error.message).toBe('取引先を入力してください');
-    expect(call('tasks.create', { ...orderInput, shipDate: '' }, staff).error.message).toBe('出荷予定日を入れてください');
+    expect(call('tasks.create', { ...orderInput, customerName: '' }, staff).error.message).toBe('注文主または件名を入力してください');
+    expect(call('tasks.create', { ...orderInput, shipDate: '' }, staff).error.message).toContain('出荷予定日を入れてください');
     expect(call('tasks.create', { ...orderInput, items: [] }, staff).error.message).toBe('品目を1つ以上入れてください');
     expect(call('tasks.create', { ...orderInput, items: [{ quantity: 3 }] }, staff).error.message).toBe('品目1行目の品名を入力してください');
     expect(call('tasks.create', { ...orderInput, items: [{ itemName: 'ミカン', unit: 'kg', quantity: 10 }] }, staff).error.message).toBe(

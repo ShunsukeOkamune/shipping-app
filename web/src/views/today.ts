@@ -1,15 +1,20 @@
-﻿// 本日：予定日が今日のもの。予定日を過ぎて終わっていないものも上に出す。
+﻿// 本日：予定日が今日のもの。予定日を過ぎて終わっていないものと、仮登録も上に出す。
+// カードは長押しで並べ替えられる（全員で同じ順。新しく登録したものは下に入る）。
 // 前回の内容をすぐ表示し、裏で最新に読み直す。状態のボタンは押した瞬間に表示を変える。
 import { call } from '../api';
 import { getCached, setCached } from '../cache';
+import { isDragging, sortable } from '../reorder';
 import {
   applyPending,
   autoRefresh,
+  byOrder,
   filterMine,
   fmtDate,
   isClosed,
+  isLate,
   mineToggle,
   replaceTask,
+  saveOrder,
   stickyPlaces,
   taskCard,
   type TaskList,
@@ -56,16 +61,21 @@ export function renderToday(main: HTMLElement): () => void {
   }
 
   function draw(r: TaskList) {
+    if (isDragging()) return; // 並べ替えの最中は描き直さない
     title.textContent = `本日 ${fmtDate(r.today)}`;
-    const tasks = filterMine(applyPending(r.tasks));
-    // 欄：予定日を過ぎたもの・今日の予定・終わったもの（今日終わらせた分）。押したカードは元の欄のまま
+    const tasks = filterMine(applyPending(r.tasks)).sort(byOrder);
+    // 欄：仮登録・予定日を過ぎたもの・今日の予定・終わったもの（今日終わらせた分）。押したカードは元の欄のまま
     const section = (t: TaskView) =>
-      sticky.place(t.id, isClosed(t) ? 'closed' : t.shipDate < r.today ? 'late' : 'open');
+      sticky.place(t.id, t.status === 'draft' ? 'draft' : isClosed(t) ? 'closed' : isLate(t, r.today) ? 'late' : 'open');
     const placed = tasks.map((t) => ({ t, s: section(t) }));
-    const late = placed.filter((x) => x.s === 'late').map((x) => x.t);
-    const open = placed.filter((x) => x.s === 'open').map((x) => x.t);
-    const closed = placed.filter((x) => x.s === 'closed').map((x) => x.t);
+    const pick = (s: string) => placed.filter((x) => x.s === s).map((x) => x.t);
+    const drafts = pick('draft');
+    const late = pick('late');
+    const open = pick('open');
+    const closed = pick('closed');
     const card = (t: TaskView) => taskCard(t, r.today, onChanged);
+    // 長押しで並べ替えられるまとまり。並べた順は全員の画面で同じになる
+    const group = (list: TaskView[]) => sortable(h('div', {}, list.map(card)), reorder);
     const count = (list: TaskView[]) => {
       const left = list.filter((t) => !isClosed(t)).length;
       return left === list.length ? `${list.length}件` : `残り${left}件／全${list.length}件`;
@@ -73,14 +83,20 @@ export function renderToday(main: HTMLElement): () => void {
     const openLeft = open.filter((t) => !isClosed(t)).length;
     mount(
       body,
+      drafts.length ? h('h2', { class: 'section-title draft' }, `仮登録（${drafts.length}件）`) : null,
+      drafts.length ? group(drafts) : null,
       late.length ? h('h2', { class: 'section-title late' }, `予定日を過ぎたもの（${count(late)}）`) : null,
-      ...late.map(card),
+      late.length ? group(late) : null,
       h('h2', { class: 'section-title' }, `今日の予定（${count(open)}）`),
-      open.length ? h('div', {}, open.map(card)) : null,
+      open.length ? group(open) : null,
       openLeft ? null : h('p', { class: 'muted' }, '今日の予定で残っているものはありません。'),
       closed.length ? h('h2', { class: 'section-title' }, `終わったもの（${closed.length}件）`) : null,
       ...closed.map(card),
     );
+  }
+
+  function reorder(ids: string[]) {
+    saveOrder(ids, () => current && draw(current));
   }
 
   let loading = false;

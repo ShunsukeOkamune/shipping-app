@@ -2,16 +2,24 @@
 // 管理画面で発行した「鍵入りのURL」（#/monitor/鍵）を一度開くと、その端末はモニター専用になる。
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call, setToken } from '../api';
+import { isDragging, sortable } from '../reorder';
 import { deptName, loadMasters, state } from '../state';
 import {
   applyPending,
+  byOrder,
+  cardDate,
+  compareTasks,
   doneStamp,
   fmtDate,
   isClosed,
   isCompleted,
-  itemText,
-  methodName,
+  isLate,
+  itemsList,
+  noteLine,
+  partiesLine,
   replaceTask,
+  saveOrder,
+  shippingLine,
   statusBar,
   statusPill,
   stickyPlaces,
@@ -136,7 +144,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   const histQ = h('input', {
     type: 'search',
     class: 'mon-search',
-    placeholder: '取引先・件名・品目で探す',
+    placeholder: '注文主・件名・納品先・品目で探す',
     'aria-label': 'キーワード',
   }) as HTMLInputElement;
   const dayBtns = [
@@ -272,11 +280,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
       if (v === 'open' && current) {
         const ids = new Set(r.tasks.map((t) => t.id));
         const keep = current.tasks.filter((t) => !ids.has(t.id) && stickyFor('open').has(t.id));
-        if (keep.length) {
-          r.tasks = [...r.tasks, ...keep].sort(
-            (a, b) => a.shipDate.localeCompare(b.shipDate) || a.createdAt.localeCompare(b.createdAt),
-          );
-        }
+        if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       }
       current = r;
       draw(r);
@@ -312,28 +316,34 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   }
 
   function draw(r: TaskList) {
+    if (isDragging()) return; // 並べ替えの最中は描き直さない
     dateEl.textContent = fmtDate(r.today);
     const tasks = applyPending(r.tasks);
     if (view === 'closed') {
       mount(
         list,
-        tasks.length
-          ? null
-          : h('p', { class: 'mon-empty' }, '見つかりませんでした'),
+        tasks.length ? null : h('p', { class: 'mon-empty' }, '見つかりませんでした'),
         ...tasks.map((t) => card(t)),
         r.truncated ? h('p', { class: 'mon-empty' }, '件数が多いため、新しい500件だけ表示しています') : null,
       );
       return;
     }
+    // 長押しで並べ替えられるまとまり。並べた順は全員の画面で同じになる
+    const group = (l: TaskView[]) =>
+      sortable(h('div', { class: 'mon-group' }, l.sort(byOrder).map((t) => card(t))), (ids) =>
+        saveOrder(ids, () => current && draw(current)),
+      );
     const sticky = stickyFor(view);
     if (view === 'open') {
-      const shown = tasks.filter((t) => sticky.place(t.id, isClosed(t) ? 'hide' : 'show') === 'show');
-      // 出荷予定日ごとに見出しを付ける
+      const shown = tasks.sort(compareTasks).filter((t) => sticky.place(t.id, isClosed(t) ? 'hide' : 'show') === 'show');
+      // 仮登録・予定日を過ぎたもの・出荷予定日ごとに見出しを付ける
       const groups = new Map<string, TaskView[]>();
       for (const t of shown) {
-        const key = t.shipDate < r.today ? 'late' : t.shipDate;
+        const key = t.status === 'draft' ? 'draft' : isLate(t, r.today) ? 'late' : t.shipDate;
         groups.set(key, [...(groups.get(key) ?? []), t]);
       }
+      const heading = (d: string) =>
+        d === 'draft' ? '仮登録' : d === 'late' ? '予定日を過ぎたもの' : d === r.today ? `${fmtDate(d)}　今日` : fmtDate(d);
       mount(
         list,
         shown.length ? null : h('p', { class: 'mon-empty' }, '残っている予定はありません'),
@@ -341,24 +351,33 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
           h(
             'h2',
             { class: `mon-group-title${d === 'late' ? ' late' : ''}` },
-            d === 'late' ? '予定日を過ぎたもの' : d === r.today ? `${fmtDate(d)}　今日` : fmtDate(d),
+            heading(d),
             h('span', { class: 'count' }, `${l.length}件`),
           ),
-          ...l.map((t) => card(t)),
+          group(l),
         ]),
       );
       return;
     }
-    const placed = tasks.map((t) => ({ t, s: sticky.place(t.id, isClosed(t) ? 'closed' : 'open') }));
-    const open = placed.filter((x) => x.s === 'open').map((x) => x.t);
-    const closed = placed.filter((x) => x.s === 'closed').map((x) => x.t);
+    // 本日：仮登録を上に、次に今日の分（遅れを含む）、終わったものは下にまとめる
+    const placed = tasks.map((t) => ({
+      t,
+      s: sticky.place(t.id, t.status === 'draft' ? 'draft' : isClosed(t) ? 'closed' : 'open'),
+    }));
+    const pick = (s: string) => placed.filter((x) => x.s === s).map((x) => x.t);
+    const drafts = pick('draft');
+    const open = pick('open');
+    const closed = pick('closed');
     const left = open.filter((t) => !isClosed(t)).length;
     mount(
       list,
-      ...open.map((t) => card(t)),
+      drafts.length ? h('h2', { class: 'mon-group-title' }, '仮登録', h('span', { class: 'count' }, `${drafts.length}件`)) : null,
+      drafts.length ? group(drafts) : null,
+      drafts.length && open.length ? h('h2', { class: 'mon-group-title' }, '本日の予定') : null,
+      open.length ? group(open) : null,
       left ? null : h('p', { class: 'mon-empty' }, '残っている予定はありません'),
       closed.length ? h('h2', { class: 'mon-closed-title' }, `終わったもの（${closed.length}件）`) : null,
-      closed.length ? h('div', { class: 'mon-closed' }, closed.map((t) => card(t))) : null,
+      closed.length ? h('div', { class: 'mon-closed' }, closed.sort(byOrder).map((t) => card(t))) : null,
     );
   }
 
@@ -373,47 +392,31 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     }
   }
 
-  /** 1行目：取引先（注）・送り先名（納）・出荷方法を同じ大きさで横に並べる */
-  function headline(t: TaskView): HTMLElement {
-    const part = (tag: string | null, text: string) =>
-      h('span', { class: 'mon-part' }, tag ? h('span', { class: 'mon-tag' }, tag) : null, text);
-    return h(
-      'h3',
-      { class: 'mon-title' },
-      t.type === 'order' ? part('注', t.customerName) : part(null, t.title),
-      t.shipToName ? part('納', t.shipToName) : null,
-      t.shippingMethod ? part(null, methodName(t.shippingMethod)) : null,
-    );
-  }
-
+  // カードの中身はスマホと同じ（tasks.ts）：「注」「納」・①②の品目・出荷方法と担当・備考
   function card(t: TaskView): HTMLElement {
-    const late = t.shipDate < today && !isClosed(t);
-    const packages = t.items.reduce((n, i) => n + (i.packageCount || 0), 0);
-    const meta = [packages ? `梱包 計${packages}` : '', t.fieldNote].filter(Boolean).join('　');
+    const late = isLate(t, today);
+    const draft = t.status === 'draft';
+    const top = [
+      // 履歴は日付の見出しがないので、カードに日付を出す。仮登録は出荷予定日（未定）
+      view === 'closed' || draft ? h('span', { class: 'mon-card-date' }, cardDate(t, today)) : null,
+      t.type !== 'order' ? typeBadge(t.type) : null,
+      late ? h('span', { class: 'badge warn' }, `${fmtDate(t.shipDate)}の分（遅れ）`) : null,
+    ].filter(Boolean) as HTMLElement[];
     return h(
       'article',
-      { class: `mon-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}` },
+      { class: `mon-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}${draft ? ' is-draft' : ''}`, 'data-id': t.id },
       h(
         'div',
         { class: 'mon-card-main' },
-        t.type !== 'order' || late || view !== 'today'
-          ? h(
-              'div',
-              { class: 'mon-card-top' },
-              // これからの予定は日付の見出しがあるので、履歴だけ日付を出す
-              view === 'closed' ? h('span', { class: 'mon-card-date' }, fmtDate(t.shipDate)) : null,
-              t.type !== 'order' ? typeBadge(t.type) : null,
-              late ? h('span', { class: 'badge warn' }, `${fmtDate(t.shipDate)}の分（遅れ）`) : null,
-            )
-          : null,
-        headline(t),
-        // 品目は1つずつ改行する
-        t.items.length ? h('ul', { class: 'mon-items' }, t.items.map((i) => h('li', {}, itemText(i)))) : null,
-        meta ? h('p', { class: 'mon-meta' }, meta) : null,
+        top.length ? h('div', { class: 'mon-card-top' }, top) : null,
+        partiesLine(t, 'mon-title'),
+        itemsList(t, 'mon-items'),
+        shippingLine(t, 'mon-meta'),
+        noteLine(t, 'mon-meta mon-note'),
         isCompleted(t) ? doneStamp(t.id) : null,
       ),
-      // 状態のボタンはカードの右側に置く
-      statusBar(t, onChanged, { big: true, confirmBack: true, undoMs: 5_000 }) ?? h('div', { class: 'mon-side' }, statusPill(t.status)),
+      // 状態のボタンはカードの右側に置く（仮登録は本登録するまでボタンなし）
+      statusBar(t, onChanged, { big: true, confirmBack: true }) ?? h('div', { class: 'mon-side' }, statusPill(t.status)),
     );
   }
 

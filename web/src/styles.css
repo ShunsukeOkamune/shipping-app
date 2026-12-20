@@ -473,7 +473,23 @@ details.inactive summary {
 
 .toast.show {
   opacity: 1;
-  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+  transform: translateX(calc(-50% + var(--swipe-x, 0px))) translateY(0);
+}
+
+/* 左右にはじいて消す（ui.ts の swipeToDismiss） */
+.toast.swiping,
+.undo-bar.swiping {
+  transition: none;
+}
+
+.undo-bar {
+  transform: translateX(var(--swipe-x, 0px));
+  transition:
+    opacity 0.2s,
+    transform 0.2s ease-out;
+  touch-action: pan-y;
+  user-select: none;
 }
 
 .toast.error {
@@ -772,7 +788,8 @@ body.monitor-mode {
 
 .task-items {
   margin: 4px 0;
-  padding-left: 1.2em;
+  padding-left: 0;
+  list-style: none;
 }
 
 .task-items.big {
@@ -1315,13 +1332,13 @@ body.monitor-mode .status-bar.big .seg {
   line-height: 1.25;
 }
 
-.mon-part {
+.party {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.mon-tag {
+.party-tag {
   display: inline-block;
   min-width: 1.6em;
   padding: 0 4px;
@@ -1562,7 +1579,7 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   opacity: 0.55;
 }
 
-.mon-card.is-closed .mon-title .mon-part,
+.mon-card.is-closed .mon-title .party,
 .mon-card.is-closed .mon-items {
   text-decoration: line-through;
 }
@@ -1625,4 +1642,170 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   .monitor .mon-list.two-cols .mon-card > .status-bar.big { width: 100%; }
   .mon-list.two-cols { grid-template-columns: 1fr; }
   .mon-list.two-cols > .mon-closed { grid-template-columns: 1fr; }
+}
+
+/* ===== 2026-12-21 カードの中身・仮登録・並べ替え ===== */
+
+/* 1行目：「注」注文主　「納」納品先（スマホ・モニター共通） */
+.task-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.task-title .party-tag {
+  font-size: 0.72em;
+}
+
+/* 品目の頭の①② */
+.item-no {
+  display: inline-block;
+  min-width: 1.25em;
+  margin-right: 2px;
+}
+
+.task-items.big {
+  padding-left: 0;
+}
+
+/* 仮登録 */
+.pill.st-draft {
+  background: #fff8e1;
+  color: #8d6e00;
+  border: 1px dashed #c9a400;
+}
+
+.section-title.draft,
+.mon-group-title.draft {
+  color: #8d6e00;
+}
+
+.task-card.is-draft,
+.mon-card.is-draft {
+  border-style: dashed;
+  background: #fffdf3;
+}
+
+.task-card.is-draft {
+  border-left-style: solid;
+}
+
+.mon-note {
+  white-space: pre-line;
+  color: #6d4c00;
+}
+
+/* 長押しで並べ替え（reorder.ts） */
+.sort-group > [data-id] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sort-group > .sort-pressing {
+  transform: scale(0.98);
+  transition: transform 0.3s ease-out;
+}
+
+.sort-group > .sort-lifted {
+  position: fixed;
+  z-index: 300;
+  margin: 0;
+  transform: scale(1.03);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  opacity: 0.95;
+}
+
+.sort-gap {
+  margin-bottom: 10px;
+  border: 2px dashed #90a4ae;
+  border-radius: var(--radius);
+  background: #eceff1;
+}
+
+.mon-group > .sort-gap {
+  margin-bottom: 8px;
+  border-radius: 12px;
+}
+
+.mon-list.two-cols > .mon-group {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 10px;
+}
+
+@media (max-width: 700px) {
+  .mon-list.two-cols > .mon-group { grid-template-columns: 1fr; }
+}
+/* 登録画面（2026-12-21） */
+.req {
+  color: var(--danger);
+}
+
+.inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.inline > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.inline > [hidden] {
+  display: none;
+}
+
+.form input[type='time'] {
+  min-height: 48px;
+  padding: 8px 12px;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.undecided {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px dashed #c9a400;
+  border-radius: var(--radius);
+  background: #fff8e1;
+  color: #6d4c00;
+  font-weight: 700;
+}
+
+.note-box {
+  margin: 8px 0 12px;
+  padding: 12px;
+  border: 1px solid #e0c060;
+  border-radius: var(--radius);
+  background: #fff8e1;
+  color: #5d4300;
+}
+
+.note-box p {
+  margin: 0 0 8px;
+}
+
+.form-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.btn.draft-btn {
+  background: #fff8e1;
+  border: 2px dashed #c9a400;
+  color: #6d4c00;
+}
+
+.item-row-no {
+  grid-column: 1;
+  align-self: center;
 }

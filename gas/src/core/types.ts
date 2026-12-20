@@ -45,14 +45,15 @@ export interface ShippingMethod {
   active: boolean;
 }
 
-/** 種別：受注出荷・自社出荷・作業タスク */
+/** 種別：受注・社内注文・業務タスク（画面の名前は workflow.ts の TYPE_LABELS） */
 export type TaskType = 'order' | 'own' | 'work';
 
 /**
  * 状態。シートには英字で持ち、画面で日本語にする。
  * todo=未着手 doing=作業中 done=完了 shipped=出荷済み（出荷のみ） cancelled=キャンセル
+ * draft=仮登録（出荷予定日などが決まっていない注文。本登録すると未着手になる）
  */
-export type TaskStatus = 'todo' | 'doing' | 'done' | 'shipped' | 'cancelled';
+export type TaskStatus = 'todo' | 'doing' | 'done' | 'shipped' | 'cancelled' | 'draft';
 
 export interface Task {
   id: string;
@@ -71,6 +72,10 @@ export interface Task {
   /** 送り先の名前（宛名）。住所・電話は持たない（現場モニターにも表示する） */
   shipToName: string;
   shippingMethod: string;
+  /** 時間指定（ヤマト・佐川は「AM」「14-16」など、引取・配達は「10:30」など）。空はなし */
+  deliveryTime: string;
+  /** 並び順（core/workflow.ts の orderKey）。0 は登録した時刻の順 */
+  sortKey: number;
   assignees: string[];
   channel: string;
   sourceLink: string;

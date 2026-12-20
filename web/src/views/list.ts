@@ -1,16 +1,21 @@
 // タスク一覧：終わっていないものを出荷予定日順に。種別・状態・部門で絞り込む。
 import { call } from '../api';
 import { getCached, setCached } from '../cache';
+import { isDragging, sortable } from '../reorder';
 import { state } from '../state';
 import {
   applyPending,
   autoRefresh,
+  byOrder,
+  compareTasks,
   filterMine,
   FLOWS,
   fmtDate,
   isClosed,
+  isLate,
   mineToggle,
   replaceTask,
+  saveOrder,
   STATUS_LABELS,
   stickyPlaces,
   taskCard,
@@ -62,7 +67,7 @@ export function renderList(main: HTMLElement): () => void {
     void load();
   };
   // 一覧は終わっていないものなので、出荷済みは選択肢に出さない（作業の「完了」は終わり扱い）
-  const openStatuses = FLOWS.order.filter((s) => s !== 'shipped');
+  const openStatuses: TaskStatus[] = ['draft', ...FLOWS.order.filter((s) => s !== 'shipped')];
   const body = h('div', { class: 'checklist' }, h('p', { class: 'center muted' }, '読み込み中…'));
   const status = h('p', { class: 'muted small updated' });
   mount(
@@ -127,30 +132,38 @@ export function renderList(main: HTMLElement): () => void {
   }
 
   function draw(r: TaskList) {
-    const tasks = filterMine(applyPending(r.tasks)).filter((t) => {
-      const match = !isClosed(t) && (!f.status || t.status === f.status);
-      return sticky.place(t.id, match ? 'show' : 'hide') === 'show';
-    });
+    if (isDragging()) return; // 並べ替えの最中は描き直さない
+    const tasks = filterMine(applyPending(r.tasks))
+      .sort(compareTasks)
+      .filter((t) => {
+        const match = !isClosed(t) && (!f.status || t.status === f.status);
+        return sticky.place(t.id, match ? 'show' : 'hide') === 'show';
+      });
     if (!tasks.length) {
       mount(body, h('p', { class: 'muted center' }, '条件に合うタスクはありません。'));
       return;
     }
-    // 出荷予定日ごとに見出しを付ける
+    // 仮登録・予定日を過ぎたもの・出荷予定日ごとに見出しを付ける。まとまりの中は長押しで並べ替えられる
     const groups = new Map<string, TaskView[]>();
     for (const t of tasks) {
-      const key = t.shipDate < r.today ? 'late' : t.shipDate;
+      const key = t.status === 'draft' ? 'draft' : isLate(t, r.today) ? 'late' : t.shipDate;
       groups.set(key, [...(groups.get(key) ?? []), t]);
     }
+    const heading = (d: string) =>
+      d === 'draft' ? '仮登録' : d === 'late' ? '予定日を過ぎたもの' : d === r.today ? `${fmtDate(d)} 今日` : fmtDate(d);
     mount(
       body,
       ...Array.from(groups.entries()).flatMap(([d, list]) => [
         h(
           'h2',
-          { class: `section-title${d === 'late' ? ' late' : ''}` },
-          d === 'late' ? '予定日を過ぎたもの' : d === r.today ? `${fmtDate(d)} 今日` : fmtDate(d),
+          { class: `section-title${d === 'late' ? ' late' : d === 'draft' ? ' draft' : ''}` },
+          heading(d),
           h('span', { class: 'count' }, `${list.length}件`),
         ),
-        ...list.map((t) => taskCard(t, r.today, onChanged)),
+        sortable(
+          h('div', {}, list.sort(byOrder).map((t) => taskCard(t, r.today, onChanged))),
+          (ids) => saveOrder(ids, () => current && draw(current)),
+        ),
       ]),
       r.truncated ? h('p', { class: 'muted' }, '件数が多いため、先頭の500件だけ表示しています。') : null,
     );
@@ -171,11 +184,7 @@ export function renderList(main: HTMLElement): () => void {
       // 一覧は終わっていないものだけが返ってくるので、押して終わらせたカードは手元の内容を残す
       const ids = new Set(r.tasks.map((t) => t.id));
       const keep = (current?.tasks ?? []).filter((t) => !ids.has(t.id) && sticky.has(t.id));
-      if (keep.length) {
-        r.tasks = [...r.tasks, ...keep].sort(
-          (a, b) => a.shipDate.localeCompare(b.shipDate) || a.createdAt.localeCompare(b.createdAt),
-        );
-      }
+      if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       current = r;
       setCached(key, r);
       draw(r);

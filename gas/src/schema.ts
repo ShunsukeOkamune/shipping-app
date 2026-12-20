@@ -41,6 +41,9 @@ export const SHEETS = {
       completedAt: 's',
       updatedAt: 's',
       version: 'n',
+      // 2026-12-21 追加（列は右端に足される）
+      deliveryTime: 's',
+      sortKey: 'n',
     },
   },
   taskItems: {
@@ -115,8 +118,19 @@ export const INITIAL_DEPARTMENTS = [
   { id: 'ryokka', name: '緑化', color: '#1565c0', sort: 3 },
 ];
 
+/** 出荷方法の初期値。時間指定の選択肢は core/shipping.ts で id ごとに決める */
 export const INITIAL_SHIPPING_METHODS = [
-  { id: 'yamato', name: 'ヤマト運輸', sort: 1, active: true },
-  { id: 'sagawa', name: '佐川急便', sort: 2, active: true },
-  { id: 'pickup', name: '引き取り', sort: 3, active: true },
+  { id: 'yamato', name: 'ヤマト', sort: 1, active: true },
+  { id: 'sagawa', name: '佐川', sort: 2, active: true },
+  { id: 'pickup', name: '引取', sort: 3, active: true },
+  { id: 'delivery', name: '配達', sort: 4, active: true },
+  { id: 'yamato_direct', name: 'ヤマト産直', sort: 5, active: true },
+  { id: 'sagawa_direct', name: '佐川産直', sort: 6, active: true },
 ];
+
+/** 以前の初期値の名前。setup() で今の名前に直す（管理画面で名前を変えたものはそのまま） */
+export const OLD_SHIPPING_METHOD_NAMES: Record<string, string> = {
+  yamato: 'ヤマト運輸',
+  sagawa: '佐川急便',
+  pickup: '引き取り',
+};

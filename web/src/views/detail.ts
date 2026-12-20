@@ -1,5 +1,6 @@
 ﻿// 詳細：全項目、明細、状態の変更（横並びボタン・キャンセル・キャンセルの取り消し）、変更履歴。
 // 前回開いたときの内容をすぐ表示し、裏で最新に読み直す。
+import { deliveryText } from '../../../gas/src/core/shipping';
 import { normalizeStatus } from '../../../gas/src/core/workflow';
 import { call } from '../api';
 import { getCached, setCached } from '../cache';
@@ -11,7 +12,7 @@ import {
   deptBadge,
   fmtDate,
   fmtDateTime,
-  itemText,
+  itemsList,
   methodName,
   staffName,
   STATUS_LABELS,
@@ -47,21 +48,24 @@ const FIELD_LABELS: Record<string, string> = {
   title: '件名',
   department: '部門',
   shipDate: '予定日',
-  customerName: '取引先',
-  shipToName: '送り先名',
+  customerName: '注文主',
+  shipToName: '納品先',
   orderDate: '受注日',
   deliveryDate: '納品日',
   shippingMethod: '出荷方法',
+  deliveryTime: '時間指定',
   channel: '受付経路',
   sourceLink: '元資料',
   assignees: '担当者',
-  fieldNote: '現場メモ',
+  fieldNote: '備考',
   items: '品目',
+  status: '状態',
 };
 
 function fieldValue(k: string, v: unknown): string {
   if (v === '' || v === null || v === undefined) return '（なし）';
   if (k === 'department') return deptName(String(v));
+  if (k === 'status') return statusLabel(v);
   if (k === 'shippingMethod') return methodName(String(v));
   if (k === 'channel') return CHANNEL_LABELS[String(v)] ?? String(v);
   if (k === 'assignees' && Array.isArray(v)) return v.length ? v.map((x) => staffName(String(x))).join('・') : '（なし）';
@@ -83,6 +87,7 @@ function historyText(e: HistoryEntry): string {
     return `${statusLabel(b.status)} → ${statusLabel(a.status)}${op}`;
   }
   if (e.action === 'task.update') {
+    if (b.status === 'draft' && a.status && a.status !== 'draft') return '本登録';
     return Object.keys(a)
       .map((k) => (k === 'items' || k === 'fieldNote' || k === 'shipTo' ? `${FIELD_LABELS[k] ?? '送り先'}を変更` : `${FIELD_LABELS[k] ?? k}：${fieldValue(k, b[k])} → ${fieldValue(k, a[k])}`))
       .join('、');
@@ -127,6 +132,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
   }
 
   function draw({ task: t, history: entries, canBack }: Detail, stale: boolean) {
+    const draft = t.status === 'draft';
     // 状態を戻すときは横並びのボタンを押せばよいので「1段戻す」は置かない（岡宗さんの指示）。
     // キャンセル中は横並びのボタンが使えないので、「キャンセルを取り消す」だけ出す
     const backBtn =
@@ -178,20 +184,26 @@ export function renderDetail(main: HTMLElement, id: string): void {
         h('div', { class: 'row-between' }, h('div', {}, deptBadge(t.department), h('span', { class: 'badge' }, TYPE_LABELS[t.type])), statusPill(t.status)),
         h('h1', { class: 'page-title' }, taskHeading(t)),
         statusBar(t, onChanged, { big: true }),
-        h('div', { class: 'detail-actions' }, backBtn, cancelBtn, t.status !== 'cancelled' ? h('a', { class: 'btn', href: `#/task/${t.id}/edit` }, '内容を変更') : null),
-        t.items.length
-          ? h('div', { class: 'card' }, h('h2', { class: 'section-title first' }, '品目'), h('ul', { class: 'task-items big' }, t.items.map((i) => h('li', {}, itemText(i)))))
+        draft
+          ? h(
+              'div',
+              { class: 'note-box' },
+              h('p', {}, '仮登録です。出荷予定日・品目などが決まったら本登録してください。'),
+              h('a', { class: 'btn primary block', href: `#/task/${t.id}/edit` }, '内容を確認して本登録する'),
+            )
           : null,
+        h('div', { class: 'detail-actions' }, backBtn, cancelBtn, t.status !== 'cancelled' ? h('a', { class: 'btn', href: `#/task/${t.id}/edit` }, '内容を変更') : null),
+        t.items.length ? h('div', { class: 'card' }, h('h2', { class: 'section-title first' }, '品目'), itemsList(t, 'task-items big')) : null,
         h(
           'dl',
           { class: 'card dl' },
-          row(t.type === 'work' ? '予定日' : '出荷予定日', fmtDate(t.shipDate)),
+          row(t.type === 'work' ? '予定日' : '出荷予定日', t.shipDate ? fmtDate(t.shipDate) : '未定'),
           row('開始日', t.startDate ? fmtDate(t.startDate) : ''),
           row('件名', t.type === 'order' ? t.title : ''),
-          row('送り先名', t.shipToName),
-          row('出荷方法', t.shippingMethod ? methodName(t.shippingMethod) : ''),
+          row('納品先', t.shipToName),
+          row('出荷方法', t.type === 'work' ? '' : deliveryText(t, t.shippingMethod ? methodName(t.shippingMethod) : '')),
           row('担当者', t.assignees.map(staffName).join('・')),
-          row('現場メモ', t.fieldNote),
+          row('備考', t.fieldNote),
           row('受注日', t.orderDate ? fmtDate(t.orderDate) : ''),
           row('納品日', t.deliveryDate ? fmtDate(t.deliveryDate) : ''),
           row('受付経路', CHANNEL_LABELS[t.channel] ?? ''),

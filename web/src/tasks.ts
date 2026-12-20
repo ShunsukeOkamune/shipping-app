@@ -1,10 +1,14 @@
-﻿// タスクの表示とAPI呼び出しの共通部分。種別・状態の名前と工程のルールは GAS 側と同じものを使う。
+// タスクの表示とAPI呼び出しの共通部分。種別・状態の名前と工程のルールは GAS 側と同じものを使う。
+import { circled, deliveryText } from '../../gas/src/core/shipping';
 import type { TaskItem, TaskStatus, TaskType } from '../../gas/src/core/types';
 import {
+  byOrder,
   canCancel,
+  draftDate,
   FLOWS,
   isClosed,
   isCompleted,
+  isLate,
   nextStatuses,
   selectableStatuses,
   STATUS_LABELS,
@@ -12,9 +16,9 @@ import {
 } from '../../gas/src/core/workflow';
 import { ApiError, call } from './api';
 import { deptName, state } from './state';
-import { confirmDialog, h, toast } from './ui';
+import { confirmDialog, h, swipeToDismiss, toast } from './ui';
 
-export { canCancel, FLOWS, isClosed, isCompleted, nextStatuses, selectableStatuses, STATUS_LABELS, TYPE_LABELS };
+export { byOrder, canCancel, draftDate, FLOWS, isClosed, isCompleted, isLate, nextStatuses, selectableStatuses, STATUS_LABELS, TYPE_LABELS };
 export type { TaskItem, TaskStatus, TaskType };
 
 export interface TaskView {
@@ -30,6 +34,8 @@ export interface TaskView {
   customerName: string;
   shipToName: string;
   shippingMethod: string;
+  deliveryTime: string;
+  sortKey: number;
   assignees: string[];
   channel: string;
   sourceLink: string;
@@ -88,9 +94,9 @@ export function deptColor(id: string): string {
   return state.masters?.departments.find((d) => d.id === id)?.color ?? '#9e9e9e';
 }
 
-/** 見出し：受注出荷は取引先、ほかは件名（取引先があれば添える） */
+/** 見出し：受注は注文主、ほかは件名 */
 export function taskHeading(t: TaskView): string {
-  if (t.type === 'order') return t.customerName || t.title || '（取引先なし）';
+  if (t.type === 'order') return t.customerName || t.title || '（注文主なし）';
   return t.title || t.customerName || '（件名なし）';
 }
 
@@ -111,7 +117,7 @@ export function statusPill(s: TaskStatus): HTMLElement {
 }
 
 export function typeBadge(t: TaskType): HTMLElement | null {
-  return t === 'order' ? null : h('span', { class: `badge type-${t}` }, t === 'own' ? '自社出荷' : '作業');
+  return t === 'order' ? null : h('span', { class: `badge type-${t}` }, t === 'own' ? '社内注文' : '業務');
 }
 
 export function deptBadge(id: string): HTMLElement {
@@ -174,19 +180,48 @@ export type OnChanged = (updated?: TaskView) => void;
 // 保存に失敗したら元の表示に戻してお知らせする。
 // 同じタスクを続けて押したときは、押した順に1つずつ保存する。
 
-/** 保存中の状態（自動更新で古い表示に戻らないように、一覧の表示に重ねる） */
+/** 保存中の状態と並び順（自動更新で古い表示に戻らないように、一覧の表示に重ねる） */
 const pending = new Map<string, TaskStatus>();
+const pendingKeys = new Map<string, number>();
 const queues = new Map<string, Promise<void>>();
 
 /** 終わりにした直後で、次に描くときに「済」のハンコを押す動きを付けるタスク */
 const justStamped = new Set<string>();
 
-/** 保存中の状態を重ねた一覧 */
+/** 保存中の状態・並び順を重ねた一覧 */
 export function applyPending(list: TaskView[]): TaskView[] {
   return list.map((t) => {
     const s = pending.get(t.id);
-    return s ? { ...t, status: s } : t;
+    const k = pendingKeys.get(t.id);
+    return s || k ? { ...t, status: s ?? t.status, sortKey: k ?? t.sortKey } : t;
   });
+}
+
+/** 一覧の並び：仮登録・出荷予定日・並べ替えた順（サーバーと同じ） */
+export function compareTasks(a: TaskView, b: TaskView): number {
+  const rank = (t: TaskView) => (t.status === 'draft' ? 0 : 1);
+  return rank(a) - rank(b) || a.shipDate.localeCompare(b.shipDate) || byOrder(a, b);
+}
+
+/**
+ * 並べ替えた順を保存する（全員の画面で同じ順になる）。表示はすぐ変え、保存は裏で行う。
+ * 手で並べたものは 1, 2, 3… にする（core/workflow.ts の orderKey）
+ */
+export function saveOrder(ids: string[], redraw: () => void): void {
+  ids.forEach((id, i) => pendingKeys.set(id, i + 1));
+  redraw();
+  call('tasks.reorder', { ids }, { write: true })
+    .catch((e: unknown) => {
+      ids.forEach((id) => pendingKeys.delete(id));
+      toast(e instanceof ApiError ? e.message : '並び順を保存できませんでした', 'error');
+      redraw();
+    })
+    .then(() => {
+      // あとから別の並べ替えをしていなければ外す。サーバーの値も同じなので、次の読み込みでも順は変わらない
+      ids.forEach((id, i) => {
+        if (pendingKeys.get(id) === i + 1) pendingKeys.delete(id);
+      });
+    });
 }
 
 export function setStatus(
@@ -274,8 +309,8 @@ export function statusBar(
 }
 
 let undoTimer = 0;
-/** 「元に戻す」付きのお知らせ */
-export function toastUndo(message: string, undo: () => void, ms = 10_000): void {
+/** 「元に戻す」付きのお知らせ。5秒で消える（左右にはじいても消せる） */
+export function toastUndo(message: string, undo: () => void, ms = 5_000): void {
   document.getElementById('undo-bar')?.remove();
   const bar = h(
     'div',
@@ -293,6 +328,7 @@ export function toastUndo(message: string, undo: () => void, ms = 10_000): void 
       '元に戻す',
     ),
   );
+  swipeToDismiss(bar, () => bar.remove());
   document.body.append(bar);
   clearTimeout(undoTimer);
   undoTimer = window.setTimeout(() => bar.remove(), ms);
@@ -309,20 +345,58 @@ export async function cancelTask(t: TaskView): Promise<TaskView | null> {
   return transition(t, 'cancel');
 }
 
+// ---------- カードの中身（スマホ・現場モニター共通。2026-12-21 岡宗さんの指示） ----------
+// 「注」注文主または件名　「納」納品先
+// ①品目1 ②品目2 …
+// 出荷方法：ヤマト 12/22 14-16着　担当：〇〇
+// 備考：…
+
+/** 1行目。業務タスクは件名だけ（注・納の印がないので見分けやすい） */
+export function partiesLine(t: TaskView, cls: string): HTMLElement {
+  const part = (mark: string | null, text: string) =>
+    h('span', { class: 'party' }, mark ? h('span', { class: 'party-tag' }, mark) : null, text);
+  if (t.type === 'work') return h('h3', { class: cls }, part(null, taskHeading(t)));
+  return h('h3', { class: cls }, part('注', taskHeading(t)), t.shipToName ? part('納', t.shipToName) : null);
+}
+
+/** 品目。頭に①②…を付ける */
+export function itemsList(t: TaskView, cls: string): HTMLElement | null {
+  if (!t.items.length) return null;
+  return h(
+    'ol',
+    { class: cls },
+    t.items.map((i, n) => h('li', {}, h('span', { class: 'item-no' }, circled(n + 1)), itemText(i))),
+  );
+}
+
+/** 出荷方法（納品日・時間指定）と担当 */
+export function shippingLine(t: TaskView, cls: string): HTMLElement | null {
+  const parts: string[] = [];
+  if (t.type !== 'work') parts.push(`出荷方法：${deliveryText(t, t.shippingMethod ? methodName(t.shippingMethod) : '')}`);
+  if (t.assignees.length) parts.push(`担当：${t.assignees.map(staffName).join('・')}`);
+  return parts.length ? h('p', { class: cls }, parts.join('　')) : null;
+}
+
+export function noteLine(t: TaskView, cls: string): HTMLElement | null {
+  return t.fieldNote ? h('p', { class: cls }, `備考：${t.fieldNote}`) : null;
+}
+
+/** カードの日付：仮登録は出荷予定日（未定）、遅れは「遅れ」 */
+export function cardDate(t: TaskView, today: string): string {
+  if (t.status === 'draft') return t.shipDate ? `出荷予定 ${fmtDate(t.shipDate)}` : '出荷予定日 未定';
+  return isLate(t, today) ? `${fmtDate(t.shipDate)} 遅れ` : fmtDate(t.shipDate);
+}
+
 // ---------- 一覧の1件 ----------
 
 export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTMLElement {
-  const late = !isClosed(t) && t.shipDate < today;
-  const meta = [
-    t.shipToName ? `送り先：${t.shipToName}` : '',
-    t.shippingMethod ? methodName(t.shippingMethod) : '',
-    t.assignees.length ? `担当：${t.assignees.map(staffName).join('・')}` : '',
-  ].filter(Boolean);
+  const late = isLate(t, today);
   return h(
     'article',
     {
-      class: `task-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}`,
+      class: `task-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}${t.status === 'draft' ? ' is-draft' : ''}`,
       style: `--dept:${deptColor(t.department)}`,
+      'data-id': t.id,
       onclick: () => {
         location.hash = `#/task/${t.id}`;
       },
@@ -335,14 +409,14 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
         { class: 'task-head' },
         deptBadge(t.department),
         typeBadge(t.type),
-        h('span', { class: `task-date${late ? ' late' : ''}` }, late ? `${fmtDate(t.shipDate)} 遅れ` : fmtDate(t.shipDate)),
+        h('span', { class: `task-date${late ? ' late' : ''}` }, cardDate(t, today)),
       ),
       statusPill(t.status),
     ),
-    h('h3', { class: 'task-title' }, taskHeading(t)),
-    t.items.length ? h('ul', { class: 'task-items' }, t.items.map((i) => h('li', {}, itemText(i)))) : null,
-    meta.length ? h('p', { class: 'task-meta' }, meta.join('　')) : null,
-    t.fieldNote ? h('p', { class: 'task-note' }, t.fieldNote) : null,
+    partiesLine(t, 'task-title'),
+    itemsList(t, 'task-items'),
+    shippingLine(t, 'task-meta'),
+    noteLine(t, 'task-note'),
     statusBar(t, onChanged),
     // 「済」のハンコ。本日・一覧・履歴（.checklist）の中だけで出す。キャンセルには付けない
     isCompleted(t) ? doneStamp(t.id) : null,

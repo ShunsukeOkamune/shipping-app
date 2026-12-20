@@ -1,5 +1,8 @@
 // 新規登録と変更。最初に種別を選び、種別に合った項目だけを出す。
 // 音声入力が使えるよう、特別な入力部品は使わず通常の入力欄にする。
+// 2026-12-21 岡宗さんの指示：受注・社内注文は同じ項目。出荷予定日は「未定」にでき、未定なら「仮登録」で登録する。
+// 出荷方法によって時間指定の選び方が変わる（core/shipping.ts）。
+import { TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { getCached } from '../cache';
@@ -10,8 +13,8 @@ import { busy, h, mount, toast } from '../ui';
 
 const TYPE_HELP: Record<TaskType, string> = {
   order: '卸先など、納品書が必要な注文（店舗の客注発送は含めない）',
-  own: 'サンプル・贈答・お詫びの品など、自社負担で送るもの',
-  work: '出荷を伴わない作業（期限や担当を決めて管理するもの）',
+  own: '店舗客注、オンライン、サンプルなど、出荷を伴うが納品書を発行しないもの',
+  work: '出荷を伴わない、管理すべき作業など。',
 };
 
 /** 入り量が必須の部門（GAS 側と同じ） */
@@ -59,8 +62,15 @@ export async function renderEditTask(main: HTMLElement, id: string): Promise<voi
   }
 }
 
-function field(label: string, input: HTMLElement, help?: string): HTMLElement {
-  return h('label', { class: 'field' }, h('span', {}, label), input, help ? h('small', { class: 'muted' }, help) : null);
+/** 入力欄と見出し。required なら見出しに「＊」を付ける */
+function field(label: string, input: HTMLElement, help?: string, required = false): HTMLElement {
+  return h(
+    'label',
+    { class: 'field' },
+    h('span', {}, label, required ? h('span', { class: 'req', title: '必須' }, ' ＊') : null),
+    input,
+    help ? h('small', { class: 'muted' }, help) : null,
+  );
 }
 
 function text(name: string, value = '', attrs: Record<string, string | number> = {}): HTMLInputElement {
@@ -71,11 +81,16 @@ function dateInput(name: string, value = ''): HTMLInputElement {
   return h('input', { type: 'date', name, value }) as HTMLInputElement;
 }
 
+type SaveMode = 'save' | 'draft' | 'register';
+
 function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): void {
   let masters = state.masters;
   const me = state.me!;
   const shipping = type !== 'work';
   const today = jstDate(new Date());
+  const isDraft = task?.status === 'draft';
+  // 出荷予定日を「未定」にできるのは、新規登録と仮登録の変更だけ（本登録したものは日付が要る）
+  const canUndecide = shipping && (!task || isDraft);
 
   const department = h(
     'select',
@@ -85,18 +100,49 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
     ),
   ) as HTMLSelectElement;
 
-  const title = text('title', task?.title ?? '', { maxlength: 100 });
-  const customerName = text('customerName', task?.customerName ?? '', { maxlength: 100 });
+  // 受注は「注文主」、社内注文・業務タスクは「件名」に入れる（見出しは同じ「注文主または件名」）
+  const headInput = text(type === 'order' ? 'customerName' : 'title', (type === 'order' ? task?.customerName : task?.title) ?? '', {
+    maxlength: 100,
+  });
   const shipToName = text('shipToName', task?.shipToName ?? '', { maxlength: 100 });
-  const shipDate = dateInput('shipDate', task?.shipDate ?? today);
-  const orderDate = dateInput('orderDate', task?.orderDate ?? (task ? '' : today));
-  const deliveryDate = dateInput('deliveryDate', task?.deliveryDate ?? '');
+  const orderDate = dateInput('orderDate', task ? task.orderDate : today);
+  const shipDate = dateInput('shipDate', task ? task.shipDate : today);
+  const deliveryDate = dateInput('deliveryDate', task ? task.deliveryDate : today);
+
+  // ---- 出荷予定日の「未定」 ----
+  let undecided = canUndecide && !!task && !task.shipDate;
+  let keptDelivery = deliveryDate.value;
+  const undecidedBtn = h('button', { type: 'button', class: 'btn small' }) as HTMLButtonElement;
+  const shipUndecidedText = h('span', { class: 'undecided' }, '未定');
+  const deliveryUndecidedText = h('span', { class: 'undecided' }, '未定（出荷予定日が決まったら入れる）');
+  const undecidedHelp = h('small', { class: 'muted' }, '出荷予定日が未定のときは、下の「仮登録」で登録します');
+  function applyUndecided() {
+    shipDate.hidden = undecided;
+    shipUndecidedText.hidden = !undecided;
+    deliveryDate.hidden = undecided;
+    deliveryUndecidedText.hidden = !undecided;
+    undecidedHelp.hidden = !undecided || isDraft;
+    undecidedBtn.textContent = undecided ? '日付を入れる' : '未定にする';
+    if (undecided) {
+      keptDelivery = deliveryDate.value || keptDelivery;
+    } else {
+      if (!shipDate.value) shipDate.value = today;
+      if (!deliveryDate.value) deliveryDate.value = keptDelivery || today;
+    }
+  }
+  undecidedBtn.addEventListener('click', () => {
+    undecided = !undecided;
+    applyUndecided();
+  });
+  applyUndecided();
+
+  // ---- 出荷方法と時間指定 ----
   const method = h('select', { name: 'shippingMethod' }) as HTMLSelectElement;
   function drawMethods() {
     const selected = method.value || task?.shippingMethod || '';
     mount(
       method,
-      h('option', { value: '' }, '（未定）'),
+      h('option', { value: '' }, '未定'),
       // 使わなくなった出荷方法は、すでにその方法になっているタスクのときだけ出す
       ...(masters?.shippingMethods ?? [])
         .filter((m) => m.active || m.id === task?.shippingMethod)
@@ -104,6 +150,37 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
     );
   }
   drawMethods();
+  let time = task?.deliveryTime ?? '';
+  const timeBox = h('div', {});
+  function drawTime() {
+    const m = method.value;
+    const kind = timeKind(m);
+    if (kind === 'none') {
+      mount(timeBox);
+      return;
+    }
+    if (kind === 'slots') {
+      if (!TIME_SLOTS[m].some((s) => s.value === time)) time = '';
+      const sel = h(
+        'select',
+        { name: 'deliveryTime' },
+        h('option', { value: '' }, 'なし'),
+        TIME_SLOTS[m].map((s) => h('option', { value: s.value, selected: s.value === time }, s.label)),
+      ) as HTMLSelectElement;
+      sel.addEventListener('change', () => (time = sel.value));
+      mount(timeBox, field('時間指定', sel));
+      return;
+    }
+    // 引取・配達：時刻を24時間の形で入れる（空ならなし）
+    if (!/^\d{2}:\d{2}$/.test(time)) time = '';
+    const input = h('input', { type: 'time', name: 'deliveryTime', value: time, step: 60 }) as HTMLInputElement;
+    input.addEventListener('input', () => (time = input.value));
+    const clear = h('button', { type: 'button', class: 'btn small', onclick: () => ((input.value = ''), (time = '')) }, 'なしにする');
+    mount(timeBox, field('時間指定', h('div', { class: 'inline' }, input, clear), 'タップして時刻を入れます（24時間。空ならなし）'));
+  }
+  method.addEventListener('change', drawTime);
+  drawTime();
+
   const channel = h(
     'select',
     { name: 'channel' },
@@ -141,6 +218,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
       if (!main.isConnected || JSON.stringify(m) === before) return;
       masters = m;
       drawMethods();
+      drawTime();
       drawAssignees();
     })
     .catch(() => {
@@ -151,7 +229,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
   // 例：ミカン 5 kg × 10 、梱包 5 →「ミカン 5kg×10（5梱包）」
   const itemsBox = h('div', { class: 'items-edit' });
   const itemsHelp = h('small', { class: 'muted' });
-  const rows: { el: HTMLElement; get: () => Record<string, string> }[] = [];
+  const rows: { el: HTMLElement; no: HTMLElement; get: () => Record<string, string> }[] = [];
   const numInput = (value: number | undefined, label: string, decimal = true) =>
     h('input', { type: 'text', inputmode: decimal ? 'decimal' : 'numeric', value: value || '', placeholder: label, 'aria-label': label }) as HTMLInputElement;
   const labeled = (label: string, input: HTMLElement, cls = '') => h('label', { class: `item-cell ${cls}` }, h('span', {}, label), input);
@@ -166,6 +244,11 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
   }
   department.addEventListener('change', updateItemsHelp);
 
+  /** 行の頭の「品目①」「品目②」… を付け直す */
+  function renumber() {
+    rows.forEach((r, i) => (r.no.textContent = `品目${String.fromCharCode(0x2460 + Math.min(i, 19))}`));
+  }
+
   function addItemRow(it?: Partial<ItemRow>) {
     const name = text('itemName', it?.itemName ?? '', { placeholder: '品名（例：ミカン）', maxlength: 100, 'aria-label': '品名' });
     const pack = numInput(it?.packSize, '入り量');
@@ -173,10 +256,13 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
     const qty = numInput(it?.quantity, '数量');
     const pkg = numInput(it?.packageCount, '梱包数', false);
     const spare = numInput(it?.spare, '予備');
+    const no = h('strong', { class: 'item-row-no' });
     const row = {
+      no,
       el: h(
         'div',
         { class: 'item-row' },
+        no,
         name,
         h(
           'div',
@@ -197,6 +283,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
               row.el.remove();
               rows.splice(rows.indexOf(row), 1);
               if (!rows.length) addItemRow();
+              renumber();
             },
           },
           '削除',
@@ -214,75 +301,122 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
     };
     rows.push(row);
     itemsBox.append(row.el);
+    renumber();
   }
   (task?.items.length ? task.items : [undefined]).forEach((it) => addItemRow(it));
   updateItemsHelp();
 
   const message = h('p', { class: 'error-text', role: 'alert' });
-  const submit = h('button', { type: 'submit', class: 'btn primary block big' }, task ? '変更を保存' : '登録する');
+
+  function payloadOf(): Record<string, unknown> {
+    const payload: Record<string, unknown> = {
+      type,
+      department: department.value,
+      shipDate: undecided ? '' : shipDate.value,
+      assignees: Array.from(assigned),
+      fieldNote: fieldNote.value,
+    };
+    if (type === 'order') payload.customerName = headInput.value;
+    else payload.title = headInput.value;
+    if (shipping) {
+      Object.assign(payload, {
+        shipToName: shipToName.value,
+        orderDate: orderDate.value,
+        deliveryDate: undecided ? '' : deliveryDate.value,
+        shippingMethod: method.value,
+        deliveryTime: timeKind(method.value) === 'none' ? '' : time,
+        channel: channel.value,
+        sourceLink: sourceLink.value,
+        items: rows.map((r) => r.get()),
+      });
+    }
+    if (task) Object.assign(payload, { id: task.id, version: task.version });
+    return payload;
+  }
+
+  function save(btn: HTMLButtonElement, mode: SaveMode) {
+    message.textContent = '';
+    if (undecided && mode !== 'draft') {
+      message.textContent = isDraft
+        ? '本登録するには出荷予定日を入れてください（「日付を入れる」を押す）'
+        : '出荷予定日が未定のときは「仮登録」を押してください';
+      return;
+    }
+    const payload = payloadOf();
+    if (mode === 'draft' && !task) payload.draft = true;
+    if (mode === 'register') payload.register = true;
+    void busy(btn, async () => {
+      try {
+        const saved = await call<TaskView>(task ? 'tasks.update' : 'tasks.create', payload, { write: true });
+        toast(mode === 'register' ? '本登録しました' : mode === 'draft' ? '仮登録しました' : task ? '変更を保存しました' : '登録しました');
+        // 詳細画面を待たずに出せるよう、保存した内容を覚えておく（履歴は詳細画面で読み直す）
+        const old = getCached<Detail>(`detail.${saved.id}`);
+        cacheDetail({ task: saved, history: old?.history ?? [], canBack: false });
+        location.hash = `#/task/${saved.id}`;
+      } catch (e) {
+        message.textContent = e instanceof ApiError ? e.message : '保存できませんでした';
+        message.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    });
+  }
+
+  // ボタン：新規（出荷系）＝「仮登録」の下に「登録する」／仮登録の変更＝「仮登録のまま保存」と「本登録する」／それ以外＝「変更を保存」
+  const buttons: HTMLButtonElement[] = [];
+  const byMode = new Map<SaveMode, HTMLButtonElement>();
+  const button = (label: string, cls: string, mode: SaveMode) => {
+    const b = h('button', { type: 'button', class: `btn block big ${cls}` }, label) as HTMLButtonElement;
+    b.addEventListener('click', () => save(b, mode));
+    buttons.push(b);
+    byMode.set(mode, b);
+  };
+  let primaryMode: SaveMode = 'save';
+  if (!task) {
+    if (shipping) button('仮登録', 'draft-btn', 'draft');
+    button('登録する', 'primary', 'save');
+  } else if (isDraft) {
+    button('仮登録のまま保存', 'draft-btn', 'draft');
+    button('本登録する', 'primary', 'register');
+    primaryMode = 'draft';
+  } else {
+    button('変更を保存', 'primary', 'save');
+  }
 
   const form = h(
     'form',
     {
       class: 'page narrow form',
       onsubmit: (ev: Event) => {
+        // 入力欄で Enter を押したとき
         ev.preventDefault();
-        message.textContent = '';
-        const payload: Record<string, unknown> = {
-          type,
-          department: department.value,
-          title: title.value,
-          shipDate: shipDate.value,
-          assignees: Array.from(assigned),
-          fieldNote: fieldNote.value,
-        };
-        if (shipping) {
-          Object.assign(payload, {
-            customerName: type === 'order' ? customerName.value : '',
-            shipToName: shipToName.value,
-            shippingMethod: method.value,
-            items: rows.map((r) => r.get()),
-          });
-        }
-        if (type === 'order') {
-          Object.assign(payload, {
-            orderDate: orderDate.value,
-            deliveryDate: deliveryDate.value,
-            channel: channel.value,
-            sourceLink: sourceLink.value,
-          });
-        }
-        if (task) Object.assign(payload, { id: task.id, version: task.version });
-        void busy(submit, async () => {
-          try {
-            const saved = await call<TaskView>(task ? 'tasks.update' : 'tasks.create', payload, { write: true });
-            toast(task ? '変更を保存しました' : '登録しました');
-            // 詳細画面を待たずに出せるよう、保存した内容を覚えておく（履歴は詳細画面で読み直す）
-            const old = getCached<Detail>(`detail.${saved.id}`);
-            cacheDetail({ task: saved, history: old?.history ?? [], canBack: false });
-            location.hash = `#/task/${saved.id}`;
-          } catch (e) {
-            message.textContent = e instanceof ApiError ? e.message : '保存できませんでした';
-            message.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          }
-        });
+        save(byMode.get(primaryMode)!, primaryMode);
       },
     },
-    h('h1', { class: 'page-title' }, task ? `${TYPE_LABELS[type]}を変更` : `新規登録：${TYPE_LABELS[type]}`),
+    h('h1', { class: 'page-title' }, task ? `${TYPE_LABELS[type]}を変更${isDraft ? '（仮登録）' : ''}` : `新規登録：${TYPE_LABELS[type]}`),
     task ? null : h('p', {}, h('a', { href: '#/new' }, '種別を選び直す')),
+    isDraft ? h('p', { class: 'note-box' }, '仮登録です。出荷予定日・品目などが決まったら「本登録する」を押してください。') : null,
     field('部門', department),
-    type === 'order'
-      ? field('取引先', customerName, '必須')
-      : field('件名', title, type === 'own' ? '必須（例：サンプル送付、お詫びの品）' : '必須（例：剪定、草刈り）'),
-    shipping ? field('送り先名', shipToName, '宛名だけを入れます（住所・電話は入れない）。現場モニターにも表示します') : null,
-    field(type === 'work' ? '予定日（期限）' : '出荷予定日', shipDate),
-    type === 'order' ? h('div', { class: 'two' }, field('受注日', orderDate), field('納品日', deliveryDate)) : null,
+    shipping
+      ? field('注文主または件名', headInput, undefined, true)
+      : field('件名', headInput, '例：剪定、草刈り', true),
+    shipping ? field('納品先', shipToName, '宛名だけを入れます（住所・電話は入れない）。現場モニターにも表示します') : null,
+    shipping ? field('受注日', orderDate) : null,
+    shipping
+      ? h(
+          'div',
+          { class: 'field' },
+          h('span', { class: 'field-label' }, '出荷予定日'),
+          h('div', { class: 'inline' }, shipDate, shipUndecidedText, canUndecide ? undecidedBtn : null),
+          undecidedHelp,
+        )
+      : field('予定日（期限）', shipDate, undefined, true),
     shipping ? field('出荷方法', method) : null,
+    shipping ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, '納品日'), h('div', { class: 'inline' }, deliveryDate, deliveryUndecidedText)) : null,
+    shipping ? timeBox : null,
     shipping
       ? h(
           'fieldset',
           { class: 'field' },
-          h('legend', {}, '品目'),
+          h('legend', {}, '品目', h('span', { class: 'req', title: '必須（仮登録では未定でよい）' }, ' ＊')),
           itemsHelp,
           itemsBox,
           h('button', { type: 'button', class: 'btn small', onclick: () => addItemRow() }, '＋ 品目を追加'),
@@ -290,15 +424,16 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null): v
         )
       : null,
     h('fieldset', { class: 'field' }, h('legend', {}, '担当者'), assigneeBox),
-    field('現場メモ', fieldNote, '現場向けの補足（箱のサイズ、注意点など）'),
-    type === 'order' ? field('受付経路', channel) : null,
-    type === 'order' ? field('元資料のリンク', sourceLink, 'FAX（PDF）やメールの保存先があれば') : null,
+    field('備考', fieldNote, '現場向けの補足（箱のサイズ、注意点など）'),
+    shipping ? field('受付経路', channel) : null,
+    shipping ? field('元資料リンク', sourceLink, 'FAX（PDF）やメールの保存先があれば') : null,
+    h('p', { class: 'muted small' }, '＊は必須です。ほかは空のままでも登録できます。'),
     message,
-    submit,
+    h('div', { class: 'form-buttons' }, buttons),
     task ? h('a', { class: 'btn link block center-text', href: `#/task/${task.id}` }, '変更せずに戻る') : null,
   );
   mount(main, form);
-  (type === 'order' ? customerName : title).focus();
+  headInput.focus();
 }
 
 /** 全角の数字を半角にする（音声入力やかな入力で全角になることがある） */

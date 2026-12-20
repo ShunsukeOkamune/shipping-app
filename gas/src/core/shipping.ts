@@ -1,0 +1,75 @@
+// 出荷方法ごとの時間指定と、カードに出す「出荷方法」の1行。GASに依存しない。
+// 2026-12-21 岡宗さんの指示：ヤマト・佐川は決まった時間帯から選ぶ、引取・配達は時刻を入れる、産直は時間指定なし。
+
+export interface TimeSlot {
+  value: string;
+  label: string;
+}
+
+const AM: TimeSlot = { value: 'AM', label: '午前中' };
+const slot = (v: string): TimeSlot => ({ value: v, label: v });
+
+/** 出荷方法（id）ごとの時間帯。ここにない方法は時間指定なし（引取・配達は FREE_TIME_METHODS） */
+export const TIME_SLOTS: Record<string, TimeSlot[]> = {
+  yamato: [AM, slot('14-16'), slot('16-18'), slot('18-20'), slot('19-21')],
+  sagawa: [AM, slot('12-14'), slot('14-16'), slot('16-18'), slot('18-20'), slot('18-21'), slot('19-21')],
+};
+
+/** 時刻（24時間・HH:MM）を入れる出荷方法 */
+export const FREE_TIME_METHODS = ['pickup', 'delivery'];
+
+/** 「着」を付けない出荷方法（引取は相手が取りに来る時刻なので） */
+const NO_ARRIVAL_MARK = ['pickup'];
+
+export type TimeKind = 'slots' | 'free' | 'none';
+
+export function timeKind(methodId: string): TimeKind {
+  if (TIME_SLOTS[methodId]) return 'slots';
+  if (FREE_TIME_METHODS.includes(methodId)) return 'free';
+  return 'none';
+}
+
+export function isClockTime(v: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+}
+
+/** 時間指定として正しいか。方法が時間指定なしなら空だけ正しい */
+export function isValidTime(methodId: string, v: string): boolean {
+  if (!v) return true;
+  const kind = timeKind(methodId);
+  if (kind === 'slots') return TIME_SLOTS[methodId].some((s) => s.value === v);
+  if (kind === 'free') return isClockTime(v);
+  return false;
+}
+
+export function timeLabel(methodId: string, v: string): string {
+  if (!v) return '';
+  return TIME_SLOTS[methodId]?.find((s) => s.value === v)?.label ?? v;
+}
+
+/** 2026-12-22 → 12/22 */
+function md(d: string): string {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(d);
+  return m ? `${Number(m[1])}/${Number(m[2])}` : '';
+}
+
+/**
+ * 出荷方法の1行の中身。例：「ヤマト 12/22 14-16着」「引取 12/22 10:30」「未定」
+ * methodName は出荷方法の名前（未定なら空）
+ */
+export function deliveryText(t: { shippingMethod: string; deliveryDate: string; deliveryTime: string }, methodName: string): string {
+  const when = [md(t.deliveryDate), timeLabel(t.shippingMethod, t.deliveryTime)].filter(Boolean).join(' ');
+  const mark = when && !NO_ARRIVAL_MARK.includes(t.shippingMethod) ? '着' : '';
+  return [methodName || '未定', when ? `${when}${mark}` : ''].filter(Boolean).join(' ');
+}
+
+const CIRCLED = [
+  ...Array.from({ length: 20 }, (_, i) => String.fromCharCode(0x2460 + i)), // ①〜⑳
+  ...Array.from({ length: 15 }, (_, i) => String.fromCharCode(0x3251 + i)), // ㉑〜㉟
+  ...Array.from({ length: 15 }, (_, i) => String.fromCharCode(0x32b1 + i)), // ㊱〜㊿
+];
+
+/** 品目の頭に付ける丸数字（1 → ①）。50を超えたら (51) */
+export function circled(n: number): string {
+  return CIRCLED[n - 1] ?? `(${n})`;
+}

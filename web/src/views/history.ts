@@ -1,4 +1,4 @@
-// 履歴：発送済・完了・キャンセルを、期間・部門・種別・取引先や品目で探す。
+// 履歴：発送済・完了・キャンセルを、期間・部門・種別・注文主や品目で探す。
 import { jstDate } from '../../../gas/src/core/workflow';
 import { call } from '../api';
 import { state } from '../state';
@@ -21,7 +21,7 @@ export function renderHistory(main: HTMLElement): void {
     h('option', { value: '' }, 'すべての種別'),
     Object.entries(TYPE_LABELS).map(([v, l]) => h('option', { value: v }, l)),
   ) as HTMLSelectElement;
-  const q = h('input', { type: 'search', placeholder: '取引先・件名・品目で探す', 'aria-label': 'キーワード' }) as HTMLInputElement;
+  const q = h('input', { type: 'search', placeholder: '注文主・件名・納品先・品目で探す', 'aria-label': 'キーワード' }) as HTMLInputElement;
   const submit = h('button', { type: 'submit', class: 'btn primary' }, '探す');
   // 本日・一覧と同じく、終わったものは消し線と「済」のハンコで出す
   const body = h('div', { class: 'checklist' });

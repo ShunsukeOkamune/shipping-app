@@ -1,8 +1,11 @@
-// タスク（受注出荷・自社出荷・作業タスク）の登録・変更・一覧・詳細・工程の変更。
+// タスク（受注・社内注文・業務タスク）の登録・変更・一覧・詳細・工程の変更・並べ替え。
 import type { Deps } from '../core/deps';
 import { AppError, type Task, type TaskItem, type TaskStatus, type TaskType } from '../core/types';
+import { isValidTime, timeKind } from '../core/shipping';
 import {
+  byOrder,
   canCancel,
+  draftDate,
   INITIAL_STATUS,
   isClosed,
   isCompleted,
@@ -118,8 +121,9 @@ export const PACK_SIZE_REQUIRED_DEPTS = ['kaju'];
  * 品目の行。品名・単位・数量は必須、入り量は果樹のみ必須、梱包数・予備は任意。
  * 例：ミカン 入り量5 単位kg 数量10 梱包数5 →「ミカン 5kg×10（5梱包）」
  */
-function items(v: unknown, type: TaskType, dept: string): ItemInput[] {
+function items(v: unknown, type: TaskType, dept: string, draft = false): ItemInput[] {
   if (type === 'work') return [];
+  if (draft && (v === undefined || v === null)) return [];
   if (!Array.isArray(v)) throw new AppError('VALIDATION', '品目を入れてください');
   const needPack = PACK_SIZE_REQUIRED_DEPTS.includes(dept);
   const list = v
@@ -141,28 +145,50 @@ function items(v: unknown, type: TaskType, dept: string): ItemInput[] {
       return { itemName, packSize, unit, quantity, packageCount, spare };
     })
     .filter((x): x is ItemInput => x !== null);
-  if (!list.length) throw new AppError('VALIDATION', '品目を1つ以上入れてください');
+  // 仮登録は品目が決まっていなくてもよい
+  if (!list.length && !draft) throw new AppError('VALIDATION', '品目を1つ以上入れてください');
   if (list.length > MAX_ITEMS) throw new AppError('VALIDATION', `品目は${MAX_ITEMS}行までです`);
   return list;
 }
 
-/** 種別ごとに使う項目だけを取り出す */
-function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = []) {
+/** 時間指定。出荷方法で選べるものが変わる（core/shipping.ts）。時間指定のない方法なら空にする */
+function deliveryTime(v: unknown, method: string): string {
+  const s = str(v, '時間指定', 10);
+  if (timeKind(method) === 'none') return '';
+  if (!isValidTime(method, s)) {
+    throw new AppError('VALIDATION', timeKind(method) === 'free' ? '時間指定は 14:30 のように24時間の形で入れてください' : '時間指定の選び方が正しくありません');
+  }
+  return s;
+}
+
+/**
+ * 種別ごとに使う項目だけを取り出す。
+ * 受注・社内注文は同じ項目（2026-12-21 岡宗さんの指示）。必須は「注文主または件名」と品目で、出荷予定日は「未定」にできない。
+ * 仮登録（draft）は「注文主または件名」だけ必須で、出荷予定日・品目は未定でよい。
+ */
+function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = [], draft = false) {
   const shipping = type !== 'work';
-  const title = str(p.title, '件名', 100, type !== 'order');
+  if (shipping && !draft && !p.shipDate) {
+    throw new AppError('VALIDATION', '出荷予定日を入れてください（決まっていないときは「仮登録」にしてください）');
+  }
+  const shipDate = date(p.shipDate, type === 'work' ? '予定日' : '出荷予定日', !draft);
+  const method = shipping ? shippingMethod(deps, p.shippingMethod) : '';
   return {
-    title,
+    // 受注は「注文主」、社内注文・業務タスクは「件名」に入れる
+    title: str(p.title, type === 'work' ? '件名' : '注文主または件名', 100, type !== 'order'),
     department: department(deps, p.department),
-    shipDate: date(p.shipDate, type === 'work' ? '予定日' : '出荷予定日', true),
-    customerName: type === 'order' ? str(p.customerName, '取引先', 100, true) : '',
-    shipToName: shipping ? str(p.shipToName, '送り先名', 100) : '',
-    orderDate: type === 'order' ? date(p.orderDate, '受注日') : '',
-    deliveryDate: type === 'order' ? date(p.deliveryDate, '納品日') : '',
-    shippingMethod: shipping ? shippingMethod(deps, p.shippingMethod) : '',
-    channel: type === 'order' ? channel(p.channel) : '',
-    sourceLink: type === 'order' ? link(p.sourceLink) : '',
+    shipDate,
+    customerName: type === 'order' ? str(p.customerName, '注文主または件名', 100, true) : '',
+    shipToName: shipping ? str(p.shipToName, '納品先', 100) : '',
+    orderDate: shipping ? date(p.orderDate, '受注日') : '',
+    // 出荷予定日が未定なら、納品日も未定
+    deliveryDate: shipping && shipDate ? date(p.deliveryDate, '納品日') : '',
+    shippingMethod: method,
+    deliveryTime: shipping ? deliveryTime(p.deliveryTime, method) : '',
+    channel: shipping ? channel(p.channel) : '',
+    sourceLink: shipping ? link(p.sourceLink) : '',
     assignees: assignees(deps, p.assignees, keepAssignees),
-    fieldNote: str(p.fieldNote, '現場メモ', 1000),
+    fieldNote: str(p.fieldNote, '備考', 1000),
   };
 }
 
@@ -257,13 +283,16 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   const p = (payload ?? {}) as Input;
   if (!isTaskType(p.type)) throw new AppError('VALIDATION', '種別を選んでください');
   const type = p.type;
-  const f = fields(deps, type, p);
-  const list = items(p.items, type, f.department);
+  // 仮登録（受注・社内注文だけ）
+  const draft = p.draft === true && type !== 'work';
+  const f = fields(deps, type, p, [], draft);
+  const list = items(p.items, type, f.department, draft);
   const now = deps.now().toISOString();
   const task: Task = {
     id: nextTaskId(deps),
     type,
-    status: INITIAL_STATUS[type],
+    status: draft ? 'draft' : INITIAL_STATUS[type],
+    sortKey: 0,
     startDate: '',
     freeeOrderId: '',
     freeeDeliveryId: '',
@@ -290,8 +319,11 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   if (task.status === 'cancelled') {
     throw new AppError('VALIDATION', 'キャンセルしたタスクは変更できません。1段戻してから変更してください');
   }
-  const f = fields(deps, task.type, p, task.assignees);
-  const list = items(p.items, task.type, f.department);
+  // 仮登録は、register: true で本登録（未着手）にする。そのときは本登録と同じ確認をする
+  const register = task.status === 'draft' && p.register === true;
+  const draft = task.status === 'draft' && !register;
+  const f = fields(deps, task.type, p, task.assignees, draft);
+  const list = items(p.items, task.type, f.department, draft);
 
   const before: Partial<Task> & { items?: ItemInput[] } = {};
   const after: Partial<Task> & { items?: ItemInput[] } = {};
@@ -315,7 +347,14 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
     after.items = list;
   }
 
-  const patch = { ...f, updatedAt: deps.now().toISOString(), version: task.version + 1 };
+  const patch: Partial<Task> = { ...f, updatedAt: deps.now().toISOString(), version: task.version + 1 };
+  if (register) {
+    patch.status = INITIAL_STATUS[task.type];
+    before.status = task.status;
+    after.status = patch.status;
+  }
+  // 本登録したときと、出荷予定日を変えたときは、その日のまとまりの一番下に入れる
+  if (register || f.shipDate !== task.shipDate) patch.sortKey = deps.now().getTime();
   deps.db.tasks.update(task.id, patch);
   const rows = itemsChanged ? writeItems(deps, task.id, list) : itemsOf(deps, task.id);
   if (Object.keys(after).length) audit(deps, ctx.actor, 'task.update', task.id, forAudit(before), forAudit(after));
@@ -360,7 +399,14 @@ export function transitionTask(deps: Deps, ctx: AnyContext, payload: unknown): T
   let to: TaskStatus | null = null;
   if (p.action === 'set') {
     if (!isStatus(p.to) || !selectableStatuses(task).includes(p.to)) {
-      throw new AppError('VALIDATION', task.status === 'cancelled' ? 'キャンセル中です。先に「1段戻す」で戻してください' : 'その状態にはできません');
+      throw new AppError(
+        'VALIDATION',
+        task.status === 'cancelled'
+          ? 'キャンセル中です。先に「キャンセルを取り消す」で戻してください'
+          : task.status === 'draft'
+            ? 'まだ仮登録です。詳細の「内容を変更」から本登録してください'
+            : 'その状態にはできません',
+      );
     }
     if (p.to === task.status) return view(task, itemsOf(deps, task.id), ctx);
     to = p.to;
@@ -440,6 +486,8 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
     if (types.length && !types.includes(t.type)) return false;
     if (scope === 'open') return !isClosed(t);
     if (scope === 'today') {
+      // 仮登録は、受注日（なければ登録した日）から本登録するまで毎日出す
+      if (t.status === 'draft') return draftDate(t) <= today;
       if (t.shipDate === today) return true;
       // 予定日を過ぎたものは、終わっていないか、今日終わったものを出す（遅れて今日発送した分が消えないように）
       return t.shipDate < today && (!isClosed(t) || closedDate(t) === today);
@@ -460,7 +508,9 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   if (scope === 'closed') {
     list.sort((a, b) => (closedDate(b) + b.updatedAt).localeCompare(closedDate(a) + a.updatedAt));
   } else {
-    list.sort((a, b) => a.shipDate.localeCompare(b.shipDate) || a.createdAt.localeCompare(b.createdAt));
+    // 仮登録を先に、あとは出荷予定日ごとに、並べ替えた順（新しく登録したものは下）
+    const rank = (t: Task) => (t.status === 'draft' ? 0 : 1);
+    list.sort((a, b) => rank(a) - rank(b) || a.shipDate.localeCompare(b.shipDate) || byOrder(a, b));
   }
   const truncated = list.length > MAX_LIST;
   if (truncated) list = list.slice(0, MAX_LIST);
@@ -469,6 +519,27 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
     truncated,
     tasks: list.map((t) => view(t, itemMap.get(t.id) ?? [], ctx)),
   };
+}
+
+/**
+ * 並べ替え。ids に画面のまとまり（同じ日付など）の新しい並びを送ると、全員の画面でこの順番になる。
+ * 手で並べたものは 1, 2, 3… になるので、あとから登録したもの（登録時刻の値）はその下に入る。
+ * 内容の変更ではないので version は上げない（編集中の人とぶつからないように）。
+ */
+export function reorderTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
+  const p = (payload ?? {}) as Input;
+  if (!Array.isArray(p.ids) || !p.ids.length || p.ids.length > MAX_LIST || !p.ids.every((x) => typeof x === 'string')) {
+    throw new AppError('BAD_REQUEST', '並べ替えの指定が正しくありません');
+  }
+  const ids = Array.from(new Set(p.ids as string[]));
+  const tasks = ids.map((id) => getTask(deps, id));
+  if (ctx.device && tasks.some((t) => t.department !== ctx.device!.department)) {
+    throw new AppError('FORBIDDEN', 'このモニターの部門のタスクではありません');
+  }
+  tasks.forEach((t, i) => {
+    if (t.sortKey !== i + 1) deps.db.tasks.update(t.id, { sortKey: i + 1 });
+  });
+  return { ids };
 }
 
 /** 詳細。明細と変更履歴（操作した人の名前つき）を返す */
