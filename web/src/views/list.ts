@@ -12,6 +12,7 @@ import {
   mineToggle,
   replaceTask,
   STATUS_LABELS,
+  stickyPlaces,
   taskCard,
   TYPE_LABELS,
   type TaskList,
@@ -49,6 +50,8 @@ function select(options: [string, string][], value: string, onChange: (v: string
 
 export function renderList(main: HTMLElement): () => void {
   const f = loadFilter();
+  // 押したカードは、終わったり絞り込みの状態から外れたりしても、アプリを開き直すまでその場に残す
+  const sticky = stickyPlaces('list');
   const save = () => {
     localStorage.setItem(FILTER_KEY, JSON.stringify(f));
     // 絞り込みを変えたら、その条件で前回読んだ内容をすぐ出し、最新を読み直す
@@ -60,7 +63,7 @@ export function renderList(main: HTMLElement): () => void {
   };
   // 一覧は終わっていないものなので、出荷済みは選択肢に出さない（作業の「完了」は終わり扱い）
   const openStatuses = FLOWS.order.filter((s) => s !== 'shipped');
-  const body = h('div', {}, h('p', { class: 'center muted' }, '読み込み中…'));
+  const body = h('div', { class: 'checklist' }, h('p', { class: 'center muted' }, '読み込み中…'));
   const status = h('p', { class: 'muted small updated' });
   mount(
     main,
@@ -113,6 +116,7 @@ export function renderList(main: HTMLElement): () => void {
   }
 
   function onChanged(updated?: TaskView) {
+    if (updated) sticky.keep(updated.id);
     if (updated && current) {
       current = { ...current, tasks: replaceTask(current.tasks, updated) };
       setCached(cacheKey(), current);
@@ -123,8 +127,10 @@ export function renderList(main: HTMLElement): () => void {
   }
 
   function draw(r: TaskList) {
-    let tasks = filterMine(applyPending(r.tasks)).filter((t) => !isClosed(t));
-    if (f.status) tasks = tasks.filter((t) => t.status === f.status);
+    const tasks = filterMine(applyPending(r.tasks)).filter((t) => {
+      const match = !isClosed(t) && (!f.status || t.status === f.status);
+      return sticky.place(t.id, match ? 'show' : 'hide') === 'show';
+    });
     if (!tasks.length) {
       mount(body, h('p', { class: 'muted center' }, '条件に合うタスクはありません。'));
       return;
@@ -162,6 +168,14 @@ export function renderList(main: HTMLElement): () => void {
         types: f.type ? [f.type] : undefined,
       });
       if (!main.isConnected || key !== cacheKey()) return;
+      // 一覧は終わっていないものだけが返ってくるので、押して終わらせたカードは手元の内容を残す
+      const ids = new Set(r.tasks.map((t) => t.id));
+      const keep = (current?.tasks ?? []).filter((t) => !ids.has(t.id) && sticky.has(t.id));
+      if (keep.length) {
+        r.tasks = [...r.tasks, ...keep].sort(
+          (a, b) => a.shipDate.localeCompare(b.shipDate) || a.createdAt.localeCompare(b.createdAt),
+        );
+      }
       current = r;
       setCached(key, r);
       draw(r);

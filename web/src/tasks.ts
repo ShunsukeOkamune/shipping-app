@@ -313,12 +313,52 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
       ),
       statusPill(t.status),
     ),
-    h('h3', { class: 'task-title' }, taskHeading(t)),
+    h('h3', { class: 'task-title' }, isClosed(t) ? h('span', { class: 'check-mark', 'aria-hidden': 'true' }, '✓') : null, taskHeading(t)),
     t.items.length ? h('ul', { class: 'task-items' }, t.items.map((i) => h('li', {}, itemText(i)))) : null,
     meta.length ? h('p', { class: 'task-meta' }, meta.join('　')) : null,
     t.fieldNote ? h('p', { class: 'task-note' }, t.fieldNote) : null,
     statusBar(t, onChanged),
   );
+}
+
+/**
+ * 紙のチェックリストのように、状態を押したカードを元の場所にとどめる（岡宗さんの指示）。
+ * 画面に出した場所（欄の名前）を覚えておき、押したカードはその場所に出し続ける。
+ * 覚えるのはアプリを開いている間だけ（sessionStorage）。詳細を見て戻っても、自動更新でも動かない。
+ * アプリを開き直すと、終わったものは本来の欄にまとまる。
+ */
+export function stickyPlaces(name: string) {
+  const key = `shipping.sticky.${name}`;
+  const shown = new Map<string, string>();
+  let kept: Record<string, string> = {};
+  try {
+    kept = JSON.parse(sessionStorage.getItem(key) ?? '{}') as Record<string, string>;
+  } catch {
+    kept = {};
+  }
+  return {
+    /** 出す場所。押したことのあるカードは、押す前の場所 */
+    place(id: string, computed: string): string {
+      const p = kept[id] ?? computed;
+      shown.set(id, p);
+      return p;
+    },
+    /** 押したことのあるカードか */
+    has(id: string): boolean {
+      return kept[id] !== undefined;
+    },
+    /** 押されたカードの今の場所を覚える */
+    keep(id: string) {
+      const p = shown.get(id);
+      if (p === undefined || kept[id] !== undefined) return;
+      kept[id] = p;
+      try {
+        sessionStorage.setItem(key, JSON.stringify(kept));
+      } catch {
+        // 保存できなくても、この画面を開いている間は効く
+      }
+    },
+  };
 }
 
 /** 一覧の中の1件を、変更後の内容に差し替える */

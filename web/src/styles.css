@@ -662,6 +662,33 @@ body.monitor-mode {
   opacity: 0.6;
 }
 
+/* 本日・一覧の終わったもの：紙のチェック済みのように、消し線を引いて薄くする（状態のボタンはそのまま押せる） */
+.checklist .task-card.is-closed {
+  opacity: 1;
+  background: #f6f7f6;
+}
+
+.checklist .task-card.is-closed .task-head,
+.checklist .task-card.is-closed .task-title,
+.checklist .task-card.is-closed .task-items,
+.checklist .task-card.is-closed .task-meta,
+.checklist .task-card.is-closed .task-note {
+  opacity: 0.55;
+}
+
+.checklist .task-card.is-closed .task-title,
+.checklist .task-card.is-closed .task-items {
+  text-decoration: line-through;
+}
+
+.check-mark {
+  display: inline-block;
+  color: #2e7d32;
+  font-weight: 700;
+  margin-right: 6px;
+  text-decoration: none;
+}
+
 .task-top,
 .task-head {
   display: flex;
