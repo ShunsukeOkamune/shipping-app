@@ -54,6 +54,30 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(
 .warn{background:var(--warnbg)}.warn h3{color:var(--warn)}.warn i{background:var(--warn)}
 .no{background:var(--nobg)}.no h3{color:var(--no)}.no i{background:var(--no)}
 footer{color:var(--sub);font-size:14px}
+@page{size:A4 portrait;margin:10mm}
+@media print{
+  :root{color-scheme:light}
+  body{font-size:12px;line-height:1.6;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .nav,.hint{display:none}
+  .band{padding:10px 0;background:none!important}
+  header.band{background:var(--accbg)!important;padding:12px 14px}
+  h1{font-size:28px}h2{font-size:21px}
+  .lead{font-size:13px}
+  figure{margin-top:8px}
+  .scroll{overflow:visible}
+  .scroll svg{min-width:0}
+  .points{grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+  .points div{padding:8px 10px}
+  #change,#places,#touch{break-before:page}
+  .places{gap:8px;margin-top:8px}
+  .lights{grid-template-columns:repeat(3,1fr);gap:8px}
+  .light{padding:10px 12px}
+  .light h3{font-size:15px}
+  .light li{margin:3px 0}
+  .light li span{font-size:11px}
+  figure,.place,.light,.points div{break-inside:avoid}
+  .place{padding:8px 12px}
+}
 /* 図の色 */
 svg text{font-family:"Noto Sans JP",system-ui,sans-serif;fill:currentColor}
 svg .t{font-size:15px;font-weight:700}

@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>出荷管理アプリ 使いはじめの案内</title>
+<style>
+@page{size:A4 portrait;margin:11mm 12mm}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:"BIZ UDPGothic","Yu Gothic UI","Yu Gothic",Meiryo,sans-serif;color:#14110f;font-size:10pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:186mm;height:274mm;display:flex;flex-direction:column;gap:1.8mm;overflow:hidden}
+header{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1.2mm solid #1f7a3a;padding-bottom:2mm}
+h1{font-size:20pt;margin:0;line-height:1.15}
+.org{font-size:10pt;color:#555;text-align:right}
+h2{font-size:12pt;margin:0 0 1mm;display:flex;align-items:center;gap:2mm}
+.no{display:inline-flex;width:7mm;height:7mm;border-radius:50%;background:#1f7a3a;color:#fff;align-items:center;justify-content:center;font-size:11pt;flex:none}
+.box{border:0.35mm solid #c9cdd4;border-radius:3mm;padding:2.2mm 3.5mm}
+.top{display:flex;gap:5mm;align-items:center}
+.qr{width:44mm;flex:none;text-align:center}
+.qr svg{width:36mm;height:36mm;display:block;margin:0 auto}
+.url{font-size:8pt;margin-top:1mm}
+.top .txt{flex:1}
+.top p{margin:0 0 1.5mm}
+.big{font-size:12pt;font-weight:bold}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+.two h3{font-size:11pt;margin:0 0 1mm;padding:0.6mm 2.5mm;border-radius:1.5mm;background:#eef0f3;display:inline-block}
+ol{margin:0;padding-left:5mm}
+li{margin:0.6mm 0}
+.note{font-size:9pt;color:#444}
+.warn{background:#fff3df;border-radius:2mm;padding:1.6mm 3mm;font-size:9.5pt}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:2mm;margin:1mm 0 2mm}
+.tab{border:0.35mm solid #c9cdd4;border-radius:2mm;text-align:center;padding:0.8mm 1mm;font-size:8.5pt;line-height:1.3}
+.tab b{display:block;font-size:10pt}
+.tips{display:grid;grid-template-columns:1fr 1fr;gap:0.8mm 4mm;font-size:9pt}
+.tips div b{color:#1f7a3a}
+.flow{display:flex;align-items:center;justify-content:space-between;gap:1.5mm;font-size:9pt;text-align:center}
+.flow .n{border:0.35mm solid #c9cdd4;border-radius:2mm;padding:1.5mm 1.5mm;flex:1;line-height:1.35}
+.flow .n{white-space:nowrap}
+.flow .n b{display:block;font-size:10pt}
+.flow .ar{color:#1f7a3a;font-weight:bold;font-size:12pt;flex:none}
+.flow .hub{background:#e7f6ec;border-color:#1f7a3a;flex:1.4}
+table{border-collapse:collapse;width:100%;font-size:9pt}
+td{border-top:0.3mm solid #dde0e5;padding:0.7mm 1.5mm;vertical-align:top}
+td:first-child{width:40%;font-weight:bold}
+footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>出荷管理アプリ 使いはじめの案内</h1>
+    <div class="org">株式会社岡宗農園<br>出荷・作業タスク管理</div>
+  </header>
+
+  <div class="box top">
+    <div class="qr">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h33v33H0z"/><path stroke="#000000" d="M0 0.5h7m3 0h3m3 0h1m1 0h6m2 0h7M0 1.5h1m5 0h1m3 0h1m4 0h2m1 0h1m1 0h2m4 0h1m5 0h1M0 2.5h1m1 0h3m1 0h1m1 0h3m3 0h3m3 0h2m1 0h2m1 0h1m1 0h3m1 0h1M0 3.5h1m1 0h3m1 0h1m1 0h5m2 0h1m2 0h1m3 0h1m3 0h1m1 0h3m1 0h1M0 4.5h1m1 0h3m1 0h1m1 0h1m2 0h1m2 0h4m2 0h4m2 0h1m1 0h3m1 0h1M0 5.5h1m5 0h1m1 0h1m2 0h3m3 0h1m1 0h1m1 0h2m3 0h1m5 0h1M0 6.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M8 7.5h3m1 0h1m3 0h1m1 0h5m1 0h1M0 8.5h1m1 0h5m3 0h4m2 0h2m1 0h2m1 0h1m3 0h5M0 9.5h1m1 0h1m1 0h1m3 0h3m2 0h1m2 0h6m1 0h1m2 0h2m1 0h2m1 0h1M0 10.5h1m2 0h1m1 0h2m1 0h1m1 0h2m1 0h3m1 0h1m2 0h2m2 0h1m3 0h1m1 0h1M0 11.5h1m1 0h1m2 0h1m3 0h1m1 0h3m1 0h1m1 0h2m1 0h2m1 0h1m4 0h5M0 12.5h5m1 0h6m2 0h1m1 0h1m2 0h2m2 0h3m2 0h2m1 0h2M0 13.5h1m2 0h1m7 0h2m2 0h1m2 0h1m4 0h1m2 0h1m2 0h1m1 0h2M0 14.5h7m1 0h1m1 0h3m1 0h3m3 0h1m4 0h3m1 0h1m1 0h1M0 15.5h1m1 0h3m3 0h3m3 0h2m5 0h2m2 0h3m1 0h2M2 16.5h3m1 0h1m2 0h2m2 0h3m1 0h2m3 0h4m1 0h3m2 0h1M2 17.5h1m1 0h2m3 0h1m1 0h1m1 0h1m2 0h1m1 0h3m2 0h1m1 0h3m1 0h2m1 0h1M0 18.5h1m2 0h2m1 0h1m1 0h3m1 0h1m1 0h2m2 0h1m1 0h1m1 0h1m3 0h3m1 0h2M1 19.5h1m3 0h1m1 0h10m4 0h2m2 0h1m1 0h5M0 20.5h1m4 0h5m2 0h2m1 0h1m2 0h1m2 0h1m2 0h2m2 0h2m2 0h1M0 21.5h2m1 0h2m3 0h5m2 0h3m2 0h2m1 0h2m1 0h1m3 0h1m1 0h1M0 22.5h1m1 0h1m3 0h2m4 0h2m3 0h1m1 0h1m1 0h2m6 0h1m1 0h1M0 23.5h1m3 0h1m2 0h1m3 0h1m2 0h1m1 0h1m1 0h6m1 0h8M0 24.5h1m1 0h2m2 0h1m1 0h2m1 0h1m4 0h2m1 0h1m2 0h1m1 0h5m2 0h2M8 25.5h1m1 0h3m3 0h5m2 0h2m3 0h1m1 0h1m1 0h1M0 26.5h7m4 0h1m3 0h3m2 0h1m1 0h3m1 0h1m1 0h1m1 0h2M0 27.5h1m5 0h1m1 0h1m3 0h1m2 0h1m1 0h3m3 0h2m3 0h3m1 0h1M0 28.5h1m1 0h3m1 0h1m1 0h1m5 0h1m1 0h1m2 0h4m1 0h6m1 0h2M0 29.5h1m1 0h3m1 0h1m1 0h2m2 0h4m2 0h1m5 0h2m2 0h1m3 0h1M0 30.5h1m1 0h3m1 0h1m1 0h2m4 0h4m2 0h1m1 0h1m3 0h2m2 0h1M0 31.5h1m5 0h1m5 0h1m2 0h1m5 0h2m2 0h2m1 0h3M0 32.5h7m1 0h1m6 0h1m1 0h1m4 0h3m1 0h2m3 0h1"/></svg>
+      <div class="url">https://shunsukeokamune.github.io<br>/shipping-app/</div>
+    </div>
+    <div class="txt">
+      <h2><span class="no">1</span>QRコードを読み取って開く</h2>
+      <p>スマホのカメラを左のQRコードに向け、出てきたお知らせを押すと開きます。アプリストアからのインストールは不要です。</p>
+      <p class="warn"><b>iPhoneは Safari で開いてください。</b>LINEなど、ほかのアプリの中で開いた画面からはホーム画面に追加できません。そのときは「Safariで開く」を選びます。</p>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2><span class="no">2</span>ホーム画面に追加する（最初の1回だけ）</h2>
+    <div class="two">
+      <div>
+        <h3>iPhone（Safari）</h3>
+        <ol>
+          <li>画面下の<b>共有ボタン</b>（□に↑の印）を押す</li>
+          <li><b>「ホーム画面に追加」</b>を選び、右上の<b>「追加」</b>を押す</li>
+          <li>次からはホーム画面の<b>「出荷管理」</b>から開く</li>
+        </ol>
+      </div>
+      <div>
+        <h3>Android（Chrome）</h3>
+        <ol>
+          <li>画面の<b>「ホーム画面に追加」</b>ボタンを押す</li>
+          <li>出ないときは右上の<b>︙</b>→「ホーム画面に追加」</li>
+          <li>次からはホーム画面の<b>「出荷管理」</b>から開く</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2><span class="no">3</span>ログインする</h2>
+    <p style="margin:0"><b>自分の名前</b>を選び、<b>PIN</b>（4〜6桁の数字。管理者からお伝えします）を入れて「ログイン」を押します。</p>
+    <p class="note" style="margin:0.5mm 0 0">一度ログインすれば、その端末では毎回入れ直す必要はありません。PINは人に教えないでください。</p>
+  </div>
+
+  <div class="box">
+    <h2><span class="no">4</span>使い方</h2>
+    <div class="tabs">
+      <div class="tab"><b>☀ 本日</b>今日やる出荷・作業</div>
+      <div class="tab"><b>☰ 一覧</b>先の予定・絞り込み</div>
+      <div class="tab"><b>＋ 登録</b>注文や作業を入れる</div>
+      <div class="tab"><b>⏱ 履歴</b>終わったもの</div>
+    </div>
+    <div class="tips">
+      <div><b>状態を進める：</b>カードの「作業中」「完了」「出荷済み」などのボタンを押す。</div>
+      <div><b>押し間違えたら：</b>5秒間出る「元に戻す」を押す。</div>
+      <div><b>最新にする：</b>いちばん上で下に引っ張って離す（30秒ごとに自動でも更新）。</div>
+      <div><b>順番を変える：</b>カードを長押しして上下に動かす（全員同じ順番になります）。</div>
+      <div><b>詳しく見る・直す：</b>カードを押すと詳細。「内容を変更」で直せます。</div>
+      <div><b>日付が未定の注文：</b>「仮登録」で入れておき、決まったら本登録。</div>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2><span class="no">5</span>入れた内容はどこに届く？</h2>
+    <div class="flow">
+      <div class="n"><b>スマホ・PC</b>登録・状態の変更</div>
+      <div class="ar">→</div>
+      <div class="n hub"><b>会社の記録</b>Googleに1か所で保存</div>
+      <div class="ar">→</div>
+      <div class="n"><b>全員のスマホ</b>開くと最新に</div>
+      <div class="n"><b>現場モニター</b>作業場の画面</div>
+      <div class="n"><b>カレンダー</b>部門ごとの予定</div>
+    </div>
+    <p class="note" style="margin:1mm 0 0">記録は会社で1つだけなので、全員に同じ内容が見えます。誰がいつ何をしたかも残り、スマホをなくしても記録は消えません。</p>
+  </div>
+
+  <div class="box">
+    <h2><span class="no">6</span>困ったとき</h2>
+    <table>
+      <tr><td>PINを忘れた・名前が出ない</td><td>管理者に伝えてください。新しいPINを発行します。</td></tr>
+      <tr><td>画面に黄色の「開発用」の印がある</td><td>試験用の画面です。このQRコードから開き直してください。</td></tr>
+      <tr><td>押しても変わらない・エラーが出る</td><td>電波を確かめて、下に引っ張って更新。直らなければ管理者へ。</td></tr>
+      <tr><td>スマホを替えた・なくした</td><td>管理者に伝えてください。新しいスマホでは1〜3をやり直します。</td></tr>
+    </table>
+  </div>
+
+  <footer><span>問い合わせ：管理者（岡宗）</span><span>2026年12月版</span></footer>
+</div>
+</body>
+</html>
