@@ -11,11 +11,13 @@ import { autoDeliveryDate, TIME_SLOTS, timeKind } from '../../../gas/src/core/sh
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { getCached } from '../cache';
+import { goHome } from '../nav';
 import { cacheDetail, type Detail } from './detail';
 import { loadMasters, state } from '../state';
 import {
   CHANNEL_LABELS,
   notifyChanged,
+  setEdited,
   trackSaving,
   TYPE_LABELS,
   waitSaving,
@@ -541,16 +543,19 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     const fixed = Array.from(heard.values(), (x) => ({ kind: x.kind, heard: x.heard, registered: x.now() }));
 
     if (task) {
-      // 変更：保存を待たずに詳細画面へ。詳細は入力した内容で先に出し、保存が終わったら読み直す
+      // 変更：保存を待たずに、直前に見ていた本日・一覧・履歴へ戻る（2026-12-22 岡宗さんの指示）。
+      // 一覧も詳細も、入力した内容で先に出し、保存が終わったら読み直す
       const optimistic: TaskView = {
         ...task,
         ...(values as Partial<TaskView>),
         status: mode === 'register' ? 'todo' : task.status,
+        version: task.version + 1,
       };
       const old = getCached<Detail>(`detail.${task.id}`);
       cacheDetail({ task: optimistic, history: old?.history ?? [], canBack: false });
+      setEdited(task.id, optimistic);
       trackSaving(task.id, job);
-      location.hash = `#/task/${task.id}`;
+      goHome();
       toast('保存しています…');
     } else {
       // 新規：保存を待たずに本日（先の日付なら一覧）へ。保存が終わると一覧に出る
@@ -560,6 +565,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     }
     job
       .then((saved) => {
+        if (task) setEdited(saved.id, saved);
         const old = getCached<Detail>(`detail.${saved.id}`);
         cacheDetail({ task: saved, history: old?.history ?? [], canBack: false });
         toast(`「${name}」を${doneLabel}`);
@@ -568,6 +574,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       })
       .catch((e: unknown) => {
         // 失敗：入力した内容を残したまま入力画面に戻す
+        if (task) setEdited(task.id, null);
         const msg =
           e instanceof ApiError && e.code === 'CONFLICT'
             ? 'ほかの人が先にこのタスクを変更していました。最新の内容に、あなたの入力を重ねて表示しています。確認してもう一度押してください'

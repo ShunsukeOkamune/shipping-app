@@ -189,9 +189,18 @@ const queues = new Map<string, Promise<void>>();
 /** 終わりにした直後で、次に描くときに「済」のハンコを押す動きを付けるタスク */
 const justStamped = new Set<string>();
 
-/** 保存中の状態・並び順を重ねた一覧 */
+/** 変更画面で保存した内容。一覧がまだ古い版を持っている間だけ、これを代わりに出す */
+const edited = new Map<string, TaskView>();
+export function setEdited(id: string, t: TaskView | null): void {
+  if (t) edited.set(id, t);
+  else edited.delete(id);
+}
+
+/** 保存中の変更・状態・並び順を重ねた一覧 */
 export function applyPending(list: TaskView[]): TaskView[] {
-  return list.map((t) => {
+  return list.map((x) => {
+    const e = edited.get(x.id);
+    const t = e && x.version < e.version ? e : x;
     const s = pending.get(t.id);
     const k = pendingKeys.get(t.id);
     return s || k ? { ...t, status: s ?? t.status, sortKey: k ?? t.sortKey } : t;

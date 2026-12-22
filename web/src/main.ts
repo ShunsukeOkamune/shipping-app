@@ -1,5 +1,6 @@
 // 画面の入口。ログイン状態を確かめて、URLの # の後ろで画面を切り替える。
 import { apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
+import { trackPlace } from './nav';
 import { IS_DEV_SCREEN } from './ns';
 import { enablePullToRefresh } from './pull';
 import './styles.css';
@@ -116,6 +117,8 @@ async function route(): Promise<void> {
     cleanup = await renderMonitor(app, hash);
     return;
   }
+
+  trackPlace(hash);
 
   if (hash === '#/login' || !getToken()) {
     await renderLogin(app, () => navigate('#/'));

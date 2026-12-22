@@ -4,6 +4,7 @@ import { deliveryText } from '../../../gas/src/core/shipping';
 import { normalizeStatus } from '../../../gas/src/core/workflow';
 import { call } from '../api';
 import { forgetTask, getCached, setCached } from '../cache';
+import { goHome } from '../nav';
 import { deptName, state } from '../state';
 import {
   canCancel,
@@ -190,7 +191,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
           await call('tasks.delete', { id, version: current?.task.version ?? t.version }, { write: true });
           forgetTask(id);
           toast(`「${taskHeading(t)}」を削除しました`);
-          if (main.isConnected && location.hash === `#/task/${id}`) location.hash = '#/list';
+          if (main.isConnected && location.hash === `#/task/${id}`) goHome();
         } catch (e) {
           toast(e instanceof Error ? e.message : '削除できませんでした', 'error');
           if (main.isConnected) load();
@@ -208,7 +209,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
           {
             type: 'button',
             class: 'btn link back-link',
-            onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/')),
+            onclick: goHome,
           },
           '← 戻る',
         ),

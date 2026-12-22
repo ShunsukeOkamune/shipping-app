@@ -1,9 +1,13 @@
 // 履歴：発送済・完了・キャンセルを、期間・部門・種別・注文主や品目で探す。
 import { jstDate } from '../../../gas/src/core/workflow';
 import { call } from '../api';
+import { NS } from '../ns';
 import { state } from '../state';
-import { taskCard, TYPE_LABELS, type TaskList } from '../tasks';
+import { applyPending, taskCard, TYPE_LABELS, type TaskList } from '../tasks';
 import { busy, h, mount } from '../ui';
+
+/** 探す条件。詳細を見て戻ったときに同じ条件で出す（アプリを開いている間だけ覚える） */
+const COND_KEY = `${NS}historyCond`;
 
 export function renderHistory(main: HTMLElement): void {
   const now = new Date();
@@ -26,7 +30,16 @@ export function renderHistory(main: HTMLElement): void {
   // 本日・一覧と同じく、終わったものは消し線と「済」のハンコで出す
   const body = h('div', { class: 'checklist' });
 
+  const inputs = { from, to, dept, type, q };
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(COND_KEY) ?? '{}') as Record<string, string>;
+    for (const [k, el] of Object.entries(inputs)) if (kept[k] !== undefined) el.value = kept[k];
+  } catch {
+    // 読めなければ最初の条件のまま
+  }
+
   async function search() {
+    sessionStorage.setItem(COND_KEY, JSON.stringify(Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]))));
     try {
       const r = await call<TaskList>('tasks.list', {
         scope: 'closed',
@@ -39,7 +52,7 @@ export function renderHistory(main: HTMLElement): void {
       mount(
         body,
         h('p', { class: 'muted' }, `${r.tasks.length}件${r.truncated ? '（多いため先頭の500件）' : ''}`),
-        ...r.tasks.map((t) => taskCard(t, r.today, () => void search())),
+        ...applyPending(r.tasks).map((t) => taskCard(t, r.today, () => void search())),
       );
     } catch (e) {
       mount(body, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした'));
