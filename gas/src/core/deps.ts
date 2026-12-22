@@ -44,6 +44,8 @@ export interface Db {
 export interface TaskHooks {
   /** 作成・変更・状態変更・キャンセルのあと。戻り値があれば calendarEventId を更新する */
   afterChange?(task: Task, items: TaskItem[]): { calendarEventId?: string } | void;
+  /** 完全に削除する前。予定を消せなければエラーを投げる（タスクも消さない） */
+  beforeDelete?(task: Task): void;
 }
 
 export interface Crypto {

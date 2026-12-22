@@ -2,7 +2,7 @@
 import { createStaff } from '../handlers/admin';
 import { mergeDuplicateMethods } from '../handlers/devices';
 import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS, OLD_SHIPPING_METHOD_NAMES, SHEETS, type SheetDef } from '../schema';
-import { calendarIds, syncAllTasks } from './calendar';
+import { calendarIds, removeLeftovers, syncAllTasks } from './calendar';
 import { createDb, gasCrypto, openSpreadsheet, PROP, props, requireProp } from './platform';
 
 /** スクリプトプロパティの初期値を入れる（PIN_PEPPER は一度作ったら変えない） */
@@ -158,9 +158,13 @@ export function setupCalendar(): void {
 
 /** すべてのタスクをカレンダーに合わせ直す（予定を手で消してしまったときなど） */
 export function resyncCalendar(): void {
-  const r = syncAllTasks(createDb(openSpreadsheet()));
+  const db = createDb(openSpreadsheet());
+  const r = syncAllTasks(db);
   console.log(`カレンダーに反映しました（新しく載せた ${r.created}件・載せ直した ${r.updated}件・外した ${r.removed}件）`);
   if (r.failed.length) console.log(`反映できなかったタスク：${r.failed.join('、')}`);
+  const left = removeLeftovers(db);
+  console.log(`残っていた予定を消しました（${left.removed.length}件）${left.removed.length ? `\n${left.removed.join('\n')}` : ''}`);
+  if (left.unknown.length) console.log(`タスクが見つからない予定があります（消していません）：${left.unknown.join('、')}`);
 }
 
 /** 時間主導トリガーを設定する。何度実行しても重複しない */

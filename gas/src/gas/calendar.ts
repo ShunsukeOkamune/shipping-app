@@ -1,12 +1,13 @@
 // 部門ごとの共有カレンダーへの反映（GAS専用）。予定の中身は core/calendar.ts で決める。
 // カレンダーIDはスクリプトプロパティ CALENDAR_IDS に {"kaju":"…","sanrin":"…",…} の形で持つ。
-import { eventRef, eventSpec, parseEventRef, type EventContext } from '../core/calendar';
+import { eventRef, eventSpec, parseEventRef, taskIdOf, type EventContext } from '../core/calendar';
 import type { Db, TaskHooks } from '../core/deps';
 import type { Task, TaskItem } from '../core/types';
 import { normalizeStatus } from '../core/workflow';
 import { PROP, props } from './platform';
 
 type Cal = GoogleAppsScript.Calendar.Calendar;
+type Ev = GoogleAppsScript.Calendar.CalendarEvent;
 
 /** YYYY-MM-DD をスクリプトのタイムゾーン（Asia/Tokyo）の0時にする */
 function day(s: string, addDays = 0): Date {
@@ -47,6 +48,15 @@ class Calendars {
   private cache = new Map<string, Cal | null>();
   constructor(private ids: Record<string, string>) {}
 
+  /** 部門のカレンダーすべて。開けないものがあればエラー（予定が残っていても気付けないため） */
+  all(): Cal[] {
+    return Object.keys(this.ids).map((d) => {
+      const cal = this.get(d);
+      if (!cal) throw new Error(`部門「${d}」のカレンダーを開けません`);
+      return cal;
+    });
+  }
+
   /** 部門のカレンダー。department が空なら、部門に分ける前の1つのカレンダー */
   get(department: string): Cal | null {
     const id = department ? this.ids[department] : props().getProperty(PROP.CALENDAR_ID);
@@ -56,12 +66,44 @@ class Calendars {
   }
 }
 
-function findEvent(cal: Cal | null, id: string): GoogleAppsScript.Calendar.CalendarEvent | null {
+/**
+ * 予定を探す。なければ null。Google側のエラーは「ない」とみなさず、1回やり直してだめなら投げる
+ * （ないとみなすと、予定が二重にできたり、消したつもりの予定が残ったりする）
+ */
+function findEvent(cal: Cal | null, id: string): Ev | null {
   if (!cal || !id) return null;
   try {
     return cal.getEventById(id);
   } catch {
-    return null;
+    Utilities.sleep(500);
+    return cal.getEventById(id);
+  }
+}
+
+/**
+ * 完全に削除するタスクの予定を消す。覚えている予定IDだけでなく、説明欄のリンクがこのタスクのものを
+ * 全部門のカレンダーから探して消す（二重にできた予定も残さない）。消せなければエラーを投げる。
+ */
+function removeTaskEvents(cals: Calendars, task: Task): void {
+  const dates = [task.createdAt.slice(0, 10), task.orderDate, task.startDate, task.shipDate, ymd(new Date())].filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const from = day(dates[0], -31);
+  const to = day(dates[dates.length - 1], 400);
+  const linked = new Map<string, Ev>();
+  for (const cal of cals.all()) {
+    for (const ev of cal.getEvents(from, to)) if (taskIdOf(ev.getDescription()) === task.id) linked.set(ev.getId(), ev);
+  }
+  linked.forEach((ev) => ev.deleteEvent());
+
+  const ref = parseEventRef(task.calendarEventId);
+  if (!ref || linked.has(ref.eventId)) return;
+  const ev = findEvent(cals.get(ref.department), ref.eventId);
+  if (!ev) return;
+  try {
+    ev.deleteEvent();
+  } catch (e) {
+    // 手で消した予定も getEventById で返ることがあり、もう一度消すとエラーになる。
+    // リンク付きの予定なのに上の検索で見つからなかったなら、もう消えている
+    if (taskIdOf(ev.getDescription()) !== task.id) throw e;
   }
 }
 
@@ -109,6 +151,9 @@ export function createCalendarHooks(db: Db): TaskHooks | undefined {
     afterChange(task, items) {
       return { calendarEventId: syncOne(new Calendars(calendarIds()), eventContext(db), task, items) };
     },
+    beforeDelete(task) {
+      removeTaskEvents(new Calendars(calendarIds()), task);
+    },
   };
 }
 
@@ -148,6 +193,47 @@ export function syncAllTasks(
       if (!id) r.removed++;
       else if (raw.calendarEventId) r.updated++;
       else r.created++;
+    }
+  }
+  return r;
+}
+
+/**
+ * 残ってしまった予定を消す（resyncCalendar から呼ぶ）。
+ * 対象は、このアプリのリンクが付いた予定のうち、完全に削除したタスクのものと、二重にできたもの。
+ * 削除の記録がないのにタスクが見つからない予定は、消さずに数だけ知らせる。
+ */
+export function removeLeftovers(db: Db, sinceDays = 60): { removed: string[]; unknown: string[] } {
+  const current = new Map(db.tasks.all().map((t) => [t.id, parseEventRef(t.calendarEventId)?.eventId ?? '']));
+  const deleted = new Map<string, string>();
+  for (const e of db.auditLog.all()) {
+    if (e.action !== 'task.delete') continue;
+    let ref = '';
+    try {
+      ref = (JSON.parse(e.before) as Partial<Task>).calendarEventId ?? '';
+    } catch {
+      // 読めなくても、削除したことは分かる
+    }
+    deleted.set(e.taskId, parseEventRef(ref)?.eventId ?? '');
+  }
+  const r = { removed: [] as string[], unknown: [] as string[] };
+  const today = ymd(new Date());
+  for (const cal of new Calendars(calendarIds()).all()) {
+    for (const ev of cal.getEvents(day(today, -sinceDays), day(today, 400))) {
+      const id = taskIdOf(ev.getDescription());
+      if (!id) continue;
+      if (current.has(id)) {
+        // 今の予定が分からないタスクは、どれが正しいか決められないので触らない
+        if (!current.get(id) || current.get(id) === ev.getId()) continue;
+        ev.deleteEvent();
+        r.removed.push(`${id}：二重の予定`);
+      } else if (deleted.has(id)) {
+        const same = deleted.get(id) === ev.getId();
+        ev.deleteEvent();
+        r.removed.push(`${id}：削除済みのタスク（${same ? '覚えていた予定が消えていなかった' : '二重にできていた予定'}）`);
+      } else {
+        r.unknown.push(id);
+      }
     }
   }
   return r;

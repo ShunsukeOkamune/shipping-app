@@ -299,9 +299,9 @@ describe('完全に削除', () => {
     ok('tasks.create', orderInput, staff);
     const t = ok('tasks.create', orderInput, staff);
     const seen: string[] = [];
-    env.deps.hooks = { afterChange: (x) => void seen.push(`${x.id}:${x.status}`) };
+    env.deps.hooks = { beforeDelete: (x) => void seen.push(x.id) };
     expect(ok('tasks.delete', { id: t.id, version: t.version }, admin)).toEqual({ id: 'T00002' });
-    expect(seen).toEqual(['T00002:cancelled']); // カレンダーの予定を消す合図
+    expect(seen).toEqual(['T00002']); // カレンダーの予定を消す合図
     expect(env.db.tasks.rows.map((x) => x.id)).toEqual(['T00001']);
     expect(env.db.taskItems.rows.map((x) => x.taskId)).toEqual(['T00001']);
     expect(call('tasks.get', { id: t.id }, admin).error.code).toBe('NOT_FOUND');
@@ -319,7 +319,7 @@ describe('完全に削除', () => {
   it('ほかの人が変えたあとや、カレンダーの予定を消せないときは消さない', () => {
     const t = ok('tasks.create', orderInput, staff);
     expect(call('tasks.delete', { id: t.id, version: 99 }, admin).error.code).toBe('CONFLICT');
-    env.deps.hooks = { afterChange: () => { throw new Error('calendar down'); } };
+    env.deps.hooks = { beforeDelete: () => { throw new Error('calendar down'); } };
     expect(call('tasks.delete', { id: t.id, version: t.version }, admin).ok).toBe(false);
     expect(env.db.tasks.rows).toHaveLength(1);
     expect(env.db.auditLog.rows.some((x) => x.action === 'task.delete')).toBe(false);

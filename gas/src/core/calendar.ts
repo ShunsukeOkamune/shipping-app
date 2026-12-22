@@ -52,6 +52,11 @@ export function eventRef(department: string, eventId: string): string {
   return eventId ? `${department}|${eventId}` : '';
 }
 
+/** 予定の説明欄のリンクから、どのタスクの予定かを読む（備考に別のリンクがあっても、最後の「アプリで開く」だけを見る） */
+export function taskIdOf(description: string): string {
+  return Array.from(description.matchAll(/アプリで開く：.*?#\/task\/(T\d+)/g)).pop()?.[1] ?? '';
+}
+
 /** 詳細画面のURL */
 export function taskUrl(appUrl: string, id: string): string {
   if (!appUrl) return '';

@@ -554,7 +554,7 @@ export function deleteTask(deps: Deps, ctx: AuthContext, payload: unknown): { id
   if (p.version !== task.version) conflict();
   const list = itemsOf(deps, task.id);
   try {
-    deps.hooks?.afterChange?.({ ...task, status: 'cancelled' }, list);
+    deps.hooks?.beforeDelete?.(task);
   } catch (e) {
     deps.log?.(`カレンダーの予定を消せませんでした（${task.id}）: ${e instanceof Error ? e.message : String(e)}`);
     throw new AppError('SERVER_ERROR', 'カレンダーの予定を消せなかったため、削除しませんでした。少し待ってからもう一度お試しください');
