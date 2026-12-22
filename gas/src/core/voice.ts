@@ -413,7 +413,7 @@ export function parseVoice(input: string, ctx: VoiceContext): VoiceResult {
       const x = clean(rest).replace(/^[のにでまを]+|(着|必着|頃|ごろ|まで|に)$/g, '');
       if (x) r.unread.push(`${seg.label}の「${x}」`);
     };
-    if (!ctx.shipping && !['head', 'department', 'shipDate', 'assignee', 'note'].includes(seg.key ?? 'head')) {
+    if (!ctx.shipping && !['head', 'department', 'shipDate', 'time', 'assignee', 'note'].includes(seg.key ?? 'head')) {
       fail();
       continue;
     }

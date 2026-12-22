@@ -3,8 +3,8 @@ import { NS } from './ns';
 import { itemShortText } from '../../gas/src/core/calendar';
 import { circled, deliveryText } from '../../gas/src/core/shipping';
 import type { TaskItem, TaskStatus, TaskType } from '../../gas/src/core/types';
+import { byOrder, isDueSoon } from '../../gas/src/core/due';
 import {
-  byOrder,
   canCancel,
   draftDate,
   FLOWS,
@@ -207,7 +207,7 @@ export function applyPending(list: TaskView[]): TaskView[] {
   });
 }
 
-/** 一覧の並び：仮登録・出荷予定日・並べ替えた順（サーバーと同じ） */
+/** 一覧の並び：仮登録・出荷予定日・時刻の早い順・並べ替えた順（サーバーと同じ） */
 export function compareTasks(a: TaskView, b: TaskView): number {
   const rank = (t: TaskView) => (t.status === 'draft' ? 0 : 1);
   return rank(a) - rank(b) || a.shipDate.localeCompare(b.shipDate) || byOrder(a, b);
@@ -215,10 +215,13 @@ export function compareTasks(a: TaskView, b: TaskView): number {
 
 /**
  * 並べ替えた順を保存する（全員の画面で同じ順になる）。表示はすぐ変え、保存は裏で行う。
- * 手で並べたものは 1, 2, 3… にする（core/workflow.ts の orderKey）
+ * 手で並べたものは 1, 2, 3… にする（core/workflow.ts の orderKey）。
+ * 時刻のあるカードは早い順が優先なので、置いた場所と変わるときはお知らせする
  */
-export function saveOrder(ids: string[], redraw: () => void): void {
+export function saveOrder(ids: string[], tasks: TaskView[], redraw: () => void): void {
   ids.forEach((id, i) => pendingKeys.set(id, i + 1));
+  const group = applyPending(tasks.filter((t) => ids.includes(t.id))).sort(byOrder);
+  if (group.some((t, i) => t.id !== ids[i])) toast('時間の決まっているカードは、早い順に自動で上に並びます');
   redraw();
   call('tasks.reorder', { ids }, { write: true })
     .catch((e: unknown) => {
@@ -379,12 +382,17 @@ export function itemsList(t: TaskView, cls: string): HTMLElement | null {
   );
 }
 
-/** 出荷方法（納品日・時間指定）と担当 */
+/** 出荷方法（納品日・時間指定）か業務タスクの時間と、担当。前半は目立つように黒い字にする（2026-12-23 岡宗さんの指示） */
 export function shippingLine(t: TaskView, cls: string): HTMLElement | null {
-  const parts: string[] = [];
-  if (t.type !== 'work') parts.push(`出荷方法：${deliveryText(t, t.shippingMethod ? methodName(t.shippingMethod) : '')}`);
-  if (t.assignees.length) parts.push(`担当：${t.assignees.map(staffName).join('・')}`);
-  return parts.length ? h('p', { class: cls }, parts.join('　')) : null;
+  const when =
+    t.type !== 'work'
+      ? `出荷方法：${deliveryText(t, t.shippingMethod ? methodName(t.shippingMethod) : '')}`
+      : t.deliveryTime
+        ? `時間：${t.deliveryTime}`
+        : '';
+  const who = t.assignees.length ? `担当：${t.assignees.map(staffName).join('・')}` : '';
+  if (!when && !who) return null;
+  return h('p', { class: cls }, when ? h('span', { class: 'ship-when' }, when) : null, when && who ? '　' : null, who || null);
 }
 
 export function noteLine(t: TaskView, cls: string): HTMLElement | null {
@@ -397,6 +405,11 @@ export function cardDate(t: TaskView, today: string): string {
   return isLate(t, today) ? `${fmtDate(t.shipDate)} 遅れ` : fmtDate(t.shipDate);
 }
 
+/** 期限の時刻まで4時間を切った（過ぎた）、終わっていないもの。カードを赤くする */
+export function isUrgent(t: TaskView): boolean {
+  return !isClosed(t) && isDueSoon(t, new Date());
+}
+
 // ---------- 一覧の1件 ----------
 
 export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTMLElement {
@@ -404,7 +417,7 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
   return h(
     'article',
     {
-      class: `task-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}${t.status === 'draft' ? ' is-draft' : ''}`,
+      class: `task-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}${t.status === 'draft' ? ' is-draft' : ''}${isUrgent(t) ? ' is-urgent' : ''}`,
       style: `--dept:${deptColor(t.department)}`,
       'data-id': t.id,
       onclick: () => {

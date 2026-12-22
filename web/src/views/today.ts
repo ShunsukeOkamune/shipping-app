@@ -96,7 +96,7 @@ export function renderToday(main: HTMLElement): () => void {
   }
 
   function reorder(ids: string[]) {
-    saveOrder(ids, () => current && draw(current));
+    saveOrder(ids, current?.tasks ?? [], () => current && draw(current));
   }
 
   let loading = false;

@@ -237,6 +237,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
           'dl',
           { class: 'card dl' },
           row(t.type === 'work' ? '予定日' : '出荷予定日', t.shipDate ? fmtDate(t.shipDate) : '未定'),
+          row('時間', t.type === 'work' ? t.deliveryTime : ''),
           row('開始日', t.startDate ? fmtDate(t.startDate) : ''),
           row('件名', t.type === 'order' ? t.title : ''),
           row('納品先', t.shipToName),

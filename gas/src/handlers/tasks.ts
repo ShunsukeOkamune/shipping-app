@@ -1,9 +1,9 @@
 // タスク（受注・社内注文・業務タスク）の登録・変更・一覧・詳細・工程の変更・並べ替え。
 import type { Deps } from '../core/deps';
 import { AppError, type Task, type TaskItem, type TaskStatus, type TaskType } from '../core/types';
-import { isValidTime, timeKind } from '../core/shipping';
+import { byOrder } from '../core/due';
+import { isClockTime, isValidTime, timeKind } from '../core/shipping';
 import {
-  byOrder,
   canCancel,
   draftDate,
   INITIAL_STATUS,
@@ -146,6 +146,13 @@ function items(v: unknown, type: TaskType, draft = false): ItemInput[] {
   return list;
 }
 
+/** 業務タスクの時間（その日の何時までか）。空でもよい */
+function workTime(v: unknown): string {
+  const s = str(v, '時間', 10);
+  if (s && !isClockTime(s)) throw new AppError('VALIDATION', '時間は 14:30 のように24時間の形で入れてください');
+  return s;
+}
+
 /** 時間指定。出荷方法で選べるものが変わる（core/shipping.ts）。時間指定のない方法なら空にする */
 function deliveryTime(v: unknown, method: string): string {
   const s = str(v, '時間指定', 10);
@@ -179,7 +186,7 @@ function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = 
     // 出荷予定日が未定なら、納品日も未定
     deliveryDate: shipping && shipDate ? date(p.deliveryDate, '納品日') : '',
     shippingMethod: method,
-    deliveryTime: shipping ? deliveryTime(p.deliveryTime, method) : '',
+    deliveryTime: shipping ? deliveryTime(p.deliveryTime, method) : workTime(p.deliveryTime),
     channel: shipping ? channel(p.channel) : '',
     sourceLink: shipping ? link(p.sourceLink) : '',
     assignees: assignees(deps, p.assignees, keepAssignees),
@@ -506,7 +513,7 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   if (scope === 'closed') {
     list.sort((a, b) => (closedDate(b) + b.updatedAt).localeCompare(closedDate(a) + a.updatedAt));
   } else {
-    // 仮登録を先に、あとは出荷予定日ごとに、並べ替えた順（新しく登録したものは下）
+    // 仮登録を先に、あとは出荷予定日ごとに、時刻の早い順、並べ替えた順（新しく登録したものは下）
     const rank = (t: Task) => (t.status === 'draft' ? 0 : 1);
     list.sort((a, b) => rank(a) - rank(b) || a.shipDate.localeCompare(b.shipDate) || byOrder(a, b));
   }

@@ -125,10 +125,6 @@ export function orderKey(t: { sortKey?: number; createdAt: string }): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
-export function byOrder(a: { sortKey?: number; createdAt: string }, b: { sortKey?: number; createdAt: string }): number {
-  return orderKey(a) - orderKey(b) || a.createdAt.localeCompare(b.createdAt);
-}
-
 /** 日本時間の日付（YYYY-MM-DD） */
 export function jstDate(d: Date): string {
   const t = new Date(d.getTime() + 9 * 3_600_000);

@@ -163,7 +163,7 @@ export function renderList(main: HTMLElement): () => void {
         ),
         sortable(
           h('div', {}, list.sort(byOrder).map((t) => taskCard(t, r.today, onChanged))),
-          (ids) => saveOrder(ids, () => current && draw(current)),
+          (ids) => saveOrder(ids, current?.tasks ?? [], () => current && draw(current)),
         ),
       ]),
       r.truncated ? h('p', { class: 'muted' }, '件数が多いため、先頭の500件だけ表示しています。') : null,

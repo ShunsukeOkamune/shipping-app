@@ -218,7 +218,8 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   const timeBox = h('div', {});
   function drawTime() {
     const m = method.value;
-    const kind = timeKind(m);
+    // 業務タスクは、引取・配達と同じ選び方で期限の時刻を入れる
+    const kind = shipping ? timeKind(m) : 'free';
     if (kind === 'none') {
       mount(timeBox);
       return;
@@ -280,9 +281,10 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       h(
         'div',
         { class: 'field' },
-        h('span', { class: 'field-label' }, '時間指定'),
+        h('span', { class: 'field-label' }, shipping ? '時間指定' : '時間'),
         hourBox,
         minuteBox,
+        shipping ? null : h('small', { class: 'muted' }, 'この時刻までに終わらせるもの。入れると、早い順に上に並びます'),
       ),
     );
   }
@@ -447,6 +449,8 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         sourceLink: sourceLink.value,
         items: rows.map((r) => r.get()),
       });
+    } else {
+      payload.deliveryTime = time;
     }
     if (task) Object.assign(payload, { id: task.id, version: task.version });
     return payload;
@@ -621,8 +625,8 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     if (r.time) {
       const next = masters?.departments.find((d) => d.id === r.department)?.defaultShippingMethod;
       const m = r.method ?? (r.department && !methodTouched ? next ?? '' : method.value);
-      voiceTime = resolveTime(r.time, m);
-      if (!voiceTime) problems.push(`時間指定「${r.time.text}」（この出荷方法では選べない時間）`);
+      voiceTime = resolveTime(r.time, shipping ? m : 'pickup'); // 業務タスクは引取と同じく時刻だけ
+      if (!voiceTime) problems.push(`時間指定「${r.time.text}」（${shipping ? 'この出荷方法では選べない時間' : '「15時」のように1つの時刻で話してください'}）`);
     }
     return { result, time: voiceTime, problems };
   }
@@ -674,7 +678,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     if (voiceTime) {
       time = voiceTime;
       drawTime();
-      filled.push('時間指定');
+      filled.push(shipping ? '時間指定' : '時間');
     }
     if (r.items.length) {
       r.items.forEach((it, i) => {
@@ -753,7 +757,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         )
       : field('予定日（期限）', shipDate, undefined, true),
     shipping ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, '納品日'), h('div', { class: 'inline' }, deliveryDate, deliveryUndecidedText)) : null,
-    shipping ? timeBox : null,
+    timeBox,
     shipping
       ? h(
           'fieldset',

@@ -97,6 +97,7 @@ export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): Eve
     const name = task.shippingMethod ? ctx.shippingMethodName(task.shippingMethod) || task.shippingMethod : '';
     lines.push(`出荷方法：${deliveryText(task, name)}`);
   }
+  if (task.type === 'work' && task.deliveryTime) lines.push(`時間：${task.deliveryTime}`);
   if (items.length) {
     lines.push('品目：');
     for (const i of items) lines.push(`・${itemLongText(i)}`);

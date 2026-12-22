@@ -1695,6 +1695,18 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   color: #6d4c00;
 }
 
+/* 出荷方法・時間：品名の下でも目立つように黒い字 */
+.ship-when {
+  color: #000;
+}
+
+/* 期限の時刻まで4時間を切ったもの（過ぎたものも、終わるまで） */
+.task-card.is-urgent,
+.mon-card.is-urgent {
+  background: #ffd6d2;
+  border-color: var(--danger);
+}
+
 /* 長押しで並べ替え（reorder.ts） */
 .sort-group > [data-id] {
   -webkit-user-select: none;

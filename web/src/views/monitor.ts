@@ -15,6 +15,7 @@ import {
   isClosed,
   isCompleted,
   isLate,
+  isUrgent,
   itemsList,
   noteLine,
   partiesLine,
@@ -332,7 +333,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     // 長押しで並べ替えられるまとまり。並べた順は全員の画面で同じになる
     const group = (l: TaskView[]) =>
       sortable(h('div', { class: 'mon-group' }, l.sort(byOrder).map((t) => card(t))), (ids) =>
-        saveOrder(ids, () => current && draw(current)),
+        saveOrder(ids, current?.tasks ?? [], () => current && draw(current)),
       );
     const sticky = stickyFor(view);
     if (view === 'open') {
@@ -405,7 +406,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     ].filter(Boolean) as HTMLElement[];
     return h(
       'article',
-      { class: `mon-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}${draft ? ' is-draft' : ''}`, 'data-id': t.id },
+      { class: `mon-card${isClosed(t) ? ' is-closed' : ''}${late ? ' is-late' : ''}${draft ? ' is-draft' : ''}${isUrgent(t) ? ' is-urgent' : ''}`, 'data-id': t.id },
       h(
         'div',
         { class: 'mon-card-main' },

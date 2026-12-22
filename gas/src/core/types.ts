@@ -74,7 +74,7 @@ export interface Task {
   /** 送り先の名前（宛名）。住所・電話は持たない（現場モニターにも表示する） */
   shipToName: string;
   shippingMethod: string;
-  /** 時間指定（ヤマト・佐川は「AM」「14-16」など、引取・配達は「10:30」など）。空はなし */
+  /** 時間指定（ヤマト・佐川は「AM」「14-16」など、引取・配達は「10:30」など）。業務タスクは期限の時刻。空はなし */
   deliveryTime: string;
   /** 並び順（core/workflow.ts の orderKey）。0 は登録した時刻の順 */
   sortKey: number;
