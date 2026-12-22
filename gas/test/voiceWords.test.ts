@@ -51,3 +51,10 @@ describe('音声入力の候補', () => {
     expect(() => voiceLearn(deps, {})).toThrow();
   });
 });
+
+it('直して覚えた名前は、もとの注文を消しても候補に残る', () => {
+  const { deps, db } = setup();
+  voiceLearn(deps, { words: [{ kind: 'item', heard: 'けらじ', correct: '花良治' }] });
+  db.tasks.remove((t: { id: string }) => t.id === 'T2');
+  expect(voiceNames(deps).items).toContain('花良治');
+});

@@ -47,6 +47,7 @@ const routes: Record<string, Route> = {
   'tasks.create': { role: 'staff', write: true, run: (d, c, p) => tasks.createTask(d, c, p) },
   'tasks.update': { role: 'staff', write: true, run: (d, c, p) => tasks.updateTask(d, c, p) },
   'tasks.transition': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.transitionTask(d, c, p) },
+  'tasks.delete': { role: 'lead', write: true, run: (d, c, p) => tasks.deleteTask(d, c, p) },
   'tasks.reorder': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.reorderTasks(d, c, p) },
 
   'voice.names': { role: 'staff', write: false, run: (d) => voiceNames(d) },

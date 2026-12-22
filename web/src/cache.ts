@@ -31,6 +31,17 @@ export function cachedValues(): unknown[] {
   return out;
 }
 
+/** 削除したタスクを、覚えている一覧と詳細から取り除く（消えたカードが一瞬出ないように） */
+export function forgetTask(id: string): void {
+  removeCached(`detail.${id}`);
+  for (const k of Object.keys(localStorage)) {
+    if (!k.startsWith(PREFIX)) continue;
+    const key = k.slice(PREFIX.length);
+    const v = getCached<{ tasks?: { id: string }[] }>(key);
+    if (Array.isArray(v?.tasks) && v.tasks.some((t) => t.id === id)) setCached(key, { ...v, tasks: v.tasks.filter((t) => t.id !== id) });
+  }
+}
+
 export function removeCached(key: string): void {
   localStorage.removeItem(PREFIX + key);
 }

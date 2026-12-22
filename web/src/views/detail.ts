@@ -3,8 +3,8 @@
 import { deliveryText } from '../../../gas/src/core/shipping';
 import { normalizeStatus } from '../../../gas/src/core/workflow';
 import { call } from '../api';
-import { getCached, setCached } from '../cache';
-import { deptName } from '../state';
+import { forgetTask, getCached, setCached } from '../cache';
+import { deptName, state } from '../state';
 import {
   canCancel,
   cancelTask,
@@ -24,7 +24,7 @@ import {
   waitSaving,
   type TaskView,
 } from '../tasks';
-import { confirmDialog, h, mount, toast } from '../ui';
+import { busy, confirmDialog, h, mount, toast } from '../ui';
 
 interface HistoryEntry {
   at: string;
@@ -170,6 +170,34 @@ export function renderDetail(main: HTMLElement, id: string): void {
         )
       : null;
 
+    // 完全に削除：管理者はすべて、主担当は自分の部門だけ（サーバーでも確かめる）。押し間違えないよう一番下に置く
+    const me = state.me;
+    const mayDelete = me?.role === 'admin' || (me?.role === 'lead' && me.departments.includes(t.department));
+    const deleteBtn = h('button', { type: 'button', class: 'btn danger-outline block' }, '完全に削除する') as HTMLButtonElement;
+    deleteBtn.addEventListener('click', async () => {
+      const yes = await confirmDialog(
+        `「${taskHeading(t)}」（${t.id}）を完全に削除しますか？\n元に戻せません。カレンダーの予定も消えます。`,
+        '完全に削除する',
+        true,
+        'キャンセル',
+      );
+      if (!yes) return;
+      await busy(deleteBtn, async () => {
+        try {
+          // 状態の変更などを保存している途中なら、終わってから今の版で消す
+          await waitSaving(id);
+          clearTimeout(refreshTimer);
+          await call('tasks.delete', { id, version: current?.task.version ?? t.version }, { write: true });
+          forgetTask(id);
+          toast(`「${taskHeading(t)}」を削除しました`);
+          if (main.isConnected && location.hash === `#/task/${id}`) location.hash = '#/list';
+        } catch (e) {
+          toast(e instanceof Error ? e.message : '削除できませんでした', 'error');
+          if (main.isConnected) load();
+        }
+      });
+    });
+
     mount(
       main,
       h(
@@ -235,6 +263,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
             : h('p', { class: 'muted' }, '履歴はありません'),
           stale ? h('p', { class: 'muted small' }, '最新の内容を読み込み中…') : null,
         ),
+        mayDelete ? deleteBtn : null,
       ),
     );
   }

@@ -289,3 +289,39 @@ describe('外への反映（カレンダー）', () => {
     expect(calls).toEqual(['todo']);
   });
 });
+
+describe('完全に削除', () => {
+  const lead = (departments: string[]) => {
+    const s = createStaff(env.deps, null, { name: `主担当${departments}`, departments, role: 'lead' });
+    return call('auth.login', { staffId: s.staff.id, pin: s.pin }).data.token as string;
+  };
+  it('タスクと品目が消え、消した記録が残り、番号は使い回さない', () => {
+    ok('tasks.create', orderInput, staff);
+    const t = ok('tasks.create', orderInput, staff);
+    const seen: string[] = [];
+    env.deps.hooks = { afterChange: (x) => void seen.push(`${x.id}:${x.status}`) };
+    expect(ok('tasks.delete', { id: t.id, version: t.version }, admin)).toEqual({ id: 'T00002' });
+    expect(seen).toEqual(['T00002:cancelled']); // カレンダーの予定を消す合図
+    expect(env.db.tasks.rows.map((x) => x.id)).toEqual(['T00001']);
+    expect(env.db.taskItems.rows.map((x) => x.taskId)).toEqual(['T00001']);
+    expect(call('tasks.get', { id: t.id }, admin).error.code).toBe('NOT_FOUND');
+    const log = env.db.auditLog.rows.find((x) => x.action === 'task.delete');
+    expect(JSON.parse(log.before)).toMatchObject({ id: 'T00002', customerName: '山田商店', items: [{ itemName: 'ミカン' }] });
+    expect(ok('tasks.create', orderInput, staff).id).toBe('T00003');
+  });
+  it('スタッフは消せず、主担当は自分の部門だけ', () => {
+    const t = ok('tasks.create', orderInput, staff);
+    const p = { id: t.id, version: t.version };
+    expect(call('tasks.delete', p, staff).error.code).toBe('FORBIDDEN');
+    expect(call('tasks.delete', p, lead(['sanrin'])).error.code).toBe('FORBIDDEN');
+    expect(call('tasks.delete', p, lead(['kaju'])).ok).toBe(true);
+  });
+  it('ほかの人が変えたあとや、カレンダーの予定を消せないときは消さない', () => {
+    const t = ok('tasks.create', orderInput, staff);
+    expect(call('tasks.delete', { id: t.id, version: 99 }, admin).error.code).toBe('CONFLICT');
+    env.deps.hooks = { afterChange: () => { throw new Error('calendar down'); } };
+    expect(call('tasks.delete', { id: t.id, version: t.version }, admin).ok).toBe(false);
+    expect(env.db.tasks.rows).toHaveLength(1);
+    expect(env.db.auditLog.rows.some((x) => x.action === 'task.delete')).toBe(false);
+  });
+});

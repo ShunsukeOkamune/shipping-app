@@ -19,6 +19,7 @@ import {
   selectableStatuses,
   STATUS_LABELS,
 } from '../core/workflow';
+import { hasRole } from '../core/permissions';
 import type { Actor, AnyContext, AuthContext } from './auth';
 
 /** 受付経路 */
@@ -190,10 +191,13 @@ function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = 
 
 function nextTaskId(deps: Deps): string {
   let max = 0;
-  for (const t of deps.db.tasks.all()) {
-    const n = Number(/^T(\d+)$/.exec(t.id)?.[1] ?? 0);
+  const see = (id: string) => {
+    const n = Number(/^T(\d+)$/.exec(id)?.[1] ?? 0);
     if (n > max) max = n;
-  }
+  };
+  for (const t of deps.db.tasks.all()) see(t.id);
+  // 完全に削除した番号は使い回さない（前のタスクの履歴と混ざるため）
+  for (const e of deps.db.auditLog.all()) if (e.action === 'task.delete') see(e.taskId);
   return `T${String(max + 1).padStart(5, '0')}`;
 }
 
@@ -534,6 +538,31 @@ export function reorderTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
     if (t.sortKey !== i + 1) deps.db.tasks.update(t.id, { sortKey: i + 1 });
   });
   return { ids };
+}
+
+/**
+ * 完全に削除する（テストの注文や、間違えて登録したもの）。元に戻せない。
+ * 管理者はどの部門でも、主担当は自分の部門だけ。カレンダーの予定を消せなければ、削除もしない（予定だけ残さないため）。
+ * だれがいつ何を消したかは AuditLog に残す。
+ */
+export function deleteTask(deps: Deps, ctx: AuthContext, payload: unknown): { id: string } {
+  const p = (payload ?? {}) as Input;
+  const task = getTask(deps, p.id);
+  if (!hasRole(ctx.staff.role, 'admin') && !ctx.staff.departments.includes(task.department)) {
+    throw new AppError('FORBIDDEN', '自分の部門のタスクだけ削除できます');
+  }
+  if (p.version !== task.version) conflict();
+  const list = itemsOf(deps, task.id);
+  try {
+    deps.hooks?.afterChange?.({ ...task, status: 'cancelled' }, list);
+  } catch (e) {
+    deps.log?.(`カレンダーの予定を消せませんでした（${task.id}）: ${e instanceof Error ? e.message : String(e)}`);
+    throw new AppError('SERVER_ERROR', 'カレンダーの予定を消せなかったため、削除しませんでした。少し待ってからもう一度お試しください');
+  }
+  audit(deps, ctx.actor, 'task.delete', task.id, { ...task, items: list }, undefined);
+  deps.db.taskItems.remove((i) => i.taskId === task.id);
+  deps.db.tasks.remove((t) => t.id === task.id);
+  return { id: task.id };
 }
 
 /** 詳細。明細と変更履歴（操作した人の名前つき）を返す */

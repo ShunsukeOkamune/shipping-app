@@ -34,6 +34,8 @@ function collect(deps: Deps): { people: string[]; items: string[] } {
     add(people, t.shipToName);
   }
   for (const i of deps.db.taskItems.all()) if (live.has(i.taskId)) add(items, i.itemName);
+  // 直して覚えた名前は、もとの注文を削除しても候補に残す（テストの注文で言葉を育てられるように）
+  for (const w of deps.db.voiceWords.all()) add(w.kind === 'item' ? items : people, w.correct);
   return { people: ranked(people), items: ranked(items) };
 }
 
