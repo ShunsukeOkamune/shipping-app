@@ -72,11 +72,11 @@ describe('eventSpec', () => {
     expect(s.description).toContain('https://example.github.io/shipping-app/#/task/T00001');
   });
 
-  it('自社出荷・作業タスクは短い種別を付け、件名を使う', () => {
+  it('社内注文・業務タスクも種別を付けず、件名を使う', () => {
     const own = eventSpec(task({ type: 'own', title: '直売所へ', customerName: '' }), [item({ packSize: 0, unit: '本', quantity: 20 })], ctx)!;
-    expect(own.title).toBe('［社内］直売所へ ミカン 20本');
+    expect(own.title).toBe('直売所へ ミカン 20本');
     const work = eventSpec(task({ type: 'work', title: '剪定', department: 'sanrin', customerName: '', shipToName: '', shippingMethod: '' }), [], ctx)!;
-    expect(work.title).toBe('［業務］剪定');
+    expect(work.title).toBe('剪定');
     expect(work.description).not.toContain('送り先');
   });
 

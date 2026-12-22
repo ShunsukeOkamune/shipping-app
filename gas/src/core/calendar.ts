@@ -35,9 +35,6 @@ function itemLongText(i: TaskItem): string {
   return `${itemShortText(i)}${extra ? `（${extra}）` : ''}`;
 }
 
-/** 予定の名前に付ける短い種別（受注は付けない） */
-const SHORT_TYPE: Record<Task['type'], string> = { order: '', own: '社内', work: '業務' };
-
 /**
  * calendarEventId の保存形式は「部門ID|予定ID」。部門を変えたら、前の部門のカレンダーから消して新しい方に作るため。
  * 「|」のない古い値は、部門に分ける前の1つのカレンダー（CALENDAR_ID）の予定。
@@ -65,7 +62,8 @@ export function taskUrl(appUrl: string, id: string): string {
 
 /**
  * 予定の中身。カレンダーに載せないとき（キャンセル・予定日なし・関係者だけのタスク）は null。
- * - 名前：［種別］注文主または件名 品目 数量（受注は種別を省く）。終わったものは先頭に「✓」、仮登録は「［仮］」。
+ * - 名前：注文主または件名 品目 数量。終わったものは先頭に「✓」、仮登録は「［仮］」。
+ *   種別（社内・業務）は入れない（2026-12-23 岡宗さんの指示）
  *   部門はカレンダーを部門ごとに分けて色で見分けるので、名前には入れない（2026-12-20 岡宗さんの指示）
  * - 出荷系は出荷予定日の終日予定。作業タスクは予定日の終日予定で、作業中にした日が予定日より前なら、その日から予定日まで
  * - 仮登録は、受注日（なければ登録した日）の終日予定（2026-12-21 岡宗さんの指示）
@@ -77,12 +75,11 @@ export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): Eve
   const day = draft ? draftDate(task) : task.shipDate;
   if (!isDateString(day)) return null;
 
-  const type = SHORT_TYPE[task.type] ? `［${SHORT_TYPE[task.type]}］` : '';
   const head = task.type === 'order' ? task.customerName || task.title : task.title || task.customerName;
   const first = items[0] ? itemShortText(items[0]) : '';
   const more = items.length > 1 ? ` 他${items.length - 1}件` : '';
   const done = isClosed(task) ? '✓' : draft ? '［仮］' : '';
-  const title = `${done}${type}${head}${first ? ` ${first}` : ''}${more}`.trim();
+  const title = `${done}${head}${first ? ` ${first}` : ''}${more}`.trim();
 
   let start = day;
   if (task.type === 'work' && task.status !== 'todo' && isDateString(task.startDate) && task.startDate < task.shipDate) {
