@@ -1,6 +1,8 @@
 // 出荷方法ごとの時間指定と、カードに出す「出荷方法」の1行。GASに依存しない。
 // 2026-12-21 岡宗さんの指示：ヤマト・佐川は決まった時間帯から選ぶ、引取・配達は時刻を入れる、産直は時間指定なし。
 
+import { isDateString } from './workflow';
+
 export interface TimeSlot {
   value: string;
   label: string;
@@ -45,6 +47,25 @@ export function isValidTime(methodId: string, v: string): boolean {
 export function timeLabel(methodId: string, v: string): string {
   if (!v) return '';
   return TIME_SLOTS[methodId]?.find((s) => s.value === v)?.label ?? v;
+}
+
+/** 納品日が「出荷予定日＋何日」になるか。ここにない方法（未定・あとから足した方法）は自動で入れない */
+const DELIVERY_DAYS: Record<string, number> = {
+  yamato: 1,
+  sagawa: 1,
+  yamato_direct: 1,
+  sagawa_direct: 1,
+  pickup: 0,
+  delivery: 0,
+};
+
+/** 出荷方法と出荷予定日から決まる納品日。決められないときは空（2026-12-22 岡宗さんの指示） */
+export function autoDeliveryDate(methodId: string, shipDate: string): string {
+  const days = DELIVERY_DAYS[methodId];
+  if (days === undefined || !isDateString(shipDate)) return '';
+  const d = new Date(`${shipDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 /** 2026-12-22 → 12/22 */

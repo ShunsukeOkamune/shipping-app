@@ -1,6 +1,6 @@
 // 2026-12-21 の見直し：仮登録・時間指定・並べ替え・出荷方法の1行（docs/notes.md）。
 import { beforeEach, describe, expect, it } from 'vitest';
-import { circled, deliveryText, isValidTime, timeKind } from '../src/core/shipping';
+import { autoDeliveryDate, circled, deliveryText, isValidTime, timeKind } from '../src/core/shipping';
 import { createStaff } from '../src/handlers/admin';
 import { handle } from '../src/router';
 import { makeDeps, makePlatform } from './helpers';
@@ -128,6 +128,24 @@ describe('時間指定', () => {
     expect([timeKind('sagawa'), timeKind('delivery'), timeKind('sagawa_direct')]).toEqual(['slots', 'free', 'none']);
     expect(isValidTime('pickup', '24:00')).toBe(false);
     expect([circled(1), circled(21), circled(50), circled(51)]).toEqual(['①', '㉑', '㊿', '(51)']);
+  });
+});
+
+describe('納品日の自動入力', () => {
+  it('ヤマト・佐川と産直は翌日、引取・配達は同日', () => {
+    for (const m of ['yamato', 'sagawa', 'yamato_direct', 'sagawa_direct']) {
+      expect(autoDeliveryDate(m, '2026-12-22')).toBe('2026-12-23');
+    }
+    for (const m of ['pickup', 'delivery']) expect(autoDeliveryDate(m, '2026-12-22')).toBe('2026-12-22');
+  });
+  it('月末・年末をまたぐ', () => {
+    expect(autoDeliveryDate('yamato', '2026-12-31')).toBe('2027-01-01');
+    expect(autoDeliveryDate('sagawa', '2028-02-28')).toBe('2028-02-29');
+  });
+  it('未定・あとから足した方法・日付なしは決めない', () => {
+    expect(autoDeliveryDate('', '2026-12-22')).toBe('');
+    expect(autoDeliveryDate('SM123', '2026-12-22')).toBe('');
+    expect(autoDeliveryDate('yamato', '')).toBe('');
   });
 });
 

@@ -7,7 +7,7 @@
 // - 出荷方法は、部門ごとの初期値（設定画面で決める）を最初から選んでおく
 // - 「登録する」を押したら通信を待たずに次の画面へ進み、保存は裏で行う。失敗したら入力内容を残して入力画面に戻す
 import { NS } from '../ns';
-import { TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
+import { autoDeliveryDate, TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { getCached } from '../cache';
@@ -168,6 +168,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   undecidedBtn.addEventListener('click', () => {
     undecided = !undecided;
     applyUndecided();
+    fillDelivery();
     updateButtons();
   });
   applyUndecided();
@@ -189,9 +190,23 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     );
   }
   drawMethods();
+
+  /**
+   * 納品日を自動で入れる（ヤマト・佐川と産直は出荷予定日の翌日、引取・配達は同日）。
+   * 出荷予定日か出荷方法が変わるたびに入れ直す。そのあと納品日を手で変えるのは自由
+   */
+  function fillDelivery() {
+    if (!shipping || undecided) return;
+    const auto = autoDeliveryDate(method.value, shipDate.value);
+    if (auto) deliveryDate.value = auto;
+  }
+  shipDate.addEventListener('change', fillDelivery);
+  if (isNew && v.deliveryDate === undefined) fillDelivery();
+
   method.addEventListener('change', () => {
     methodTouched = true;
     drawTime();
+    fillDelivery();
   });
 
   let time = v.deliveryTime ?? '';
@@ -297,8 +312,10 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   department.addEventListener('change', () => {
     drawAssignees();
     if (!methodTouched) {
+      const old = method.value;
       drawMethods();
       drawTime();
+      if (method.value !== old) fillDelivery();
     }
   });
   drawAssignees();
@@ -310,8 +327,10 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     .then((m) => {
       if (!main.isConnected || JSON.stringify(m) === before) return;
       masters = m;
+      const old = method.value;
       drawMethods();
       drawTime();
+      if (method.value !== old) fillDelivery();
       drawAssignees();
     })
     .catch(() => {
