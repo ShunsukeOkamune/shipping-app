@@ -388,7 +388,7 @@ const methodLabel = (t: TaskView) => (t.shippingMethod ? methodName(t.shippingMe
 /** 出荷方法（納品日・時間指定）か、業務タスクの時間。品目の上に、注文主と同じ大きさで出す（2026-12-23 岡宗さんの指示） */
 export function shippingLine(t: TaskView, cls: string): HTMLElement | null {
   if (t.type !== 'work') return h('p', { class: cls }, deliveryText(t, methodLabel(t)));
-  return t.deliveryTime ? h('p', { class: cls }, `時間：${t.deliveryTime}まで`) : null;
+  return t.deliveryTime ? h('p', { class: cls }, `${t.deliveryTime}まで`) : null;
 }
 
 /** 現場モニターのカード中央に大きく出す、出荷方法・日付・時間。上の段に方法と日付、下の段に時間（なければ日付） */
