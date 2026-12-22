@@ -21,6 +21,16 @@ export function setCached(key: string, value: unknown): void {
   }
 }
 
+/** 覚えている内容すべて（取引先・品名の候補を集めるのに使う） */
+export function cachedValues(): unknown[] {
+  const out: unknown[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k?.startsWith(PREFIX)) out.push(getCached(k.slice(PREFIX.length)));
+  }
+  return out;
+}
+
 export function removeCached(key: string): void {
   localStorage.removeItem(PREFIX + key);
 }

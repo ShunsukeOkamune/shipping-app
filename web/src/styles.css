@@ -1928,3 +1928,63 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
     transform: rotate(360deg);
   }
 }
+
+/* 新規登録の見出しと「音声で入力」。入りきらなければボタンを下の段に送る */
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.voice-btn {
+  min-height: 44px;
+}
+
+.voice-panel {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 2px solid var(--green);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.voice-panel[hidden],
+.note-box[hidden] {
+  display: none;
+}
+
+.voice-panel > p:first-child {
+  margin: 0 0 8px;
+}
+
+.voice-panel > .btn {
+  margin-top: 10px;
+}
+
+.voice-line {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.voice-line > span {
+  display: inline-block;
+  min-width: 7em;
+  margin-right: 8px;
+}
+
+.voice-line .chips {
+  align-items: center;
+  margin: 6px 0 0;
+}
+
+.voice-unread {
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+
+.note-box[role='status'] {
+  white-space: pre-line;
+}

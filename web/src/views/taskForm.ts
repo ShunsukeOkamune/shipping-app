@@ -22,8 +22,11 @@ import {
   type TaskItem,
   type TaskType,
   type TaskView,
+  fmtDate,
 } from '../tasks';
 import { h, mount, toast } from '../ui';
+import { resolveTime, type VoiceItem, type VoiceResult } from '../../../gas/src/core/voice';
+import { voiceInput } from './voiceInput';
 
 const TYPE_HELP: Record<TaskType, string> = {
   order: '卸先など、納品書が必要な注文（店舗の客注発送は含めない）',
@@ -340,7 +343,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   // 品目（複数行）。1行＝品名／入り量・単位・数量／梱包数（・予備）。必須は品名だけ
   // 例：ミカン 5 kg × 10 、梱包 5 →「ミカン 5kg×10（5梱包）」
   const itemsBox = h('div', { class: 'items-edit' });
-  const rows: { el: HTMLElement; no: HTMLElement; get: () => Record<string, string> }[] = [];
+  const rows: { el: HTMLElement; no: HTMLElement; get: () => Record<string, string>; fill: (it: VoiceItem) => void }[] = [];
   const numInput = (value: number | string | undefined, label: string, decimal = true) =>
     h('input', { type: 'text', inputmode: decimal ? 'decimal' : 'numeric', value: value || '', placeholder: label, 'aria-label': label }) as HTMLInputElement;
   const labeled = (label: string, input: HTMLElement, cls = '') => h('label', { class: `item-cell ${cls}` }, h('span', {}, label), input);
@@ -399,6 +402,18 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         packageCount: halfWidth(pkg.value),
         spare: halfWidth(spare.value),
       }),
+      /** 音声で話した分だけ入れる（話していない欄は今のまま） */
+      fill: (it: VoiceItem) => {
+        const cells: [HTMLInputElement, string][] = [
+          [name, it.itemName],
+          [pack, it.packSize],
+          [unit, it.unit],
+          [qty, it.quantity],
+          [pkg, it.packageCount],
+          [spare, it.spare],
+        ];
+        for (const [el, val] of cells) if (val) el.value = val;
+      },
     };
     rows.push(row);
     itemsBox.append(row.el);
@@ -564,6 +579,124 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       });
   }
 
+  // ---- 音声で入力（新規登録だけ） ----
+  const voiceNote = h('p', { class: 'note-box', role: 'status' }) as HTMLParagraphElement;
+  voiceNote.hidden = true;
+  const voice = isNew
+    ? voiceInput({
+        headLabel: shipping ? '注文主または件名' : '件名',
+        shipDateLabel: shipping ? '出荷予定日' : '予定日（期限）',
+        context: () => ({
+          today,
+          shipping,
+          departments: masters?.departments ?? [],
+          methods: (masters?.shippingMethods ?? []).filter((m) => m.active),
+          staff: (masters?.staff ?? []).filter((s) => s.active),
+          channels: Object.entries(CHANNEL_LABELS).map(([id, name]) => ({ id, name })),
+        }),
+        check: checkVoice,
+        apply: applyVoice,
+      })
+    : null;
+
+  /** 今の画面で入れられないものを除く。時間指定は、入れたあとの出荷方法で選べるものだけ */
+  function checkVoice(r: VoiceResult) {
+    const result = { ...r };
+    const problems: string[] = [];
+    const willUndecide = r.shipDate === 'undecided' || (undecided && !r.shipDate);
+    if (willUndecide && r.deliveryDate) {
+      delete result.deliveryDate;
+      problems.push('納品日（出荷予定日が未定のため）');
+    }
+    let voiceTime = '';
+    if (r.time) {
+      const next = masters?.departments.find((d) => d.id === r.department)?.defaultShippingMethod;
+      const m = r.method ?? (r.department && !methodTouched ? next ?? '' : method.value);
+      voiceTime = resolveTime(r.time, m);
+      if (!voiceTime) problems.push(`時間指定「${r.time.text}」（この出荷方法では選べない時間）`);
+    }
+    return { result, time: voiceTime, problems };
+  }
+
+  function applyVoice(r: VoiceResult, voiceTime: string, problems: string[]) {
+    const change = (el: HTMLElement) => el.dispatchEvent(new Event('change', { bubbles: true }));
+    const filled: string[] = [];
+    // 部門 → 出荷方法 → 出荷予定日 → 納品日 の順に入れる（前のものが、あとの初期値を変えるため）
+    if (r.department) {
+      department.value = r.department;
+      change(department);
+      filled.push('部門');
+    }
+    if (r.head) {
+      headInput.value = r.head;
+      filled.push(shipping ? '注文主または件名' : '件名');
+    }
+    if (r.shipTo) {
+      shipToName.value = r.shipTo;
+      filled.push('納品先');
+    }
+    if (r.orderDate) {
+      orderDate.value = r.orderDate;
+      filled.push('受注日');
+    }
+    if (r.method !== undefined) {
+      method.value = r.method;
+      change(method);
+      filled.push('出荷方法');
+    }
+    if (r.shipDate) {
+      const want = r.shipDate === 'undecided';
+      if (shipping && want !== undecided) undecidedBtn.click();
+      if (!want) {
+        shipDate.value = r.shipDate;
+        change(shipDate);
+      }
+      filled.push(shipping ? '出荷予定日' : '予定日');
+    }
+    if (r.deliveryDate) {
+      deliveryDate.value = r.deliveryDate;
+      filled.push('納品日');
+    }
+    if (voiceTime) {
+      time = voiceTime;
+      drawTime();
+      filled.push('時間指定');
+    }
+    if (r.items.length) {
+      for (const it of r.items) {
+        // 空の行があればそこへ、品名を話していなければ最後の行へ、それ以外は行を足す（入力済みの品目は消さない）
+        const last = rows[rows.length - 1];
+        if (it.itemName && Object.values(last.get()).some((x) => x.trim())) addItemRow();
+        rows[rows.length - 1].fill(it);
+      }
+      filled.push('品目');
+    }
+    if (r.assignees) {
+      r.assignees.forEach((id) => assigned.add(id));
+      drawAssignees();
+      filled.push('担当者');
+    }
+    if (r.channel) {
+      channel.value = r.channel;
+      filled.push('受付経路');
+    }
+    if (r.note) {
+      fieldNote.value = [fieldNote.value.trim(), r.note].filter(Boolean).join('\n').slice(0, 1000);
+      filled.push('備考');
+    }
+    const left = [...r.unread, ...problems];
+    voiceNote.textContent = [
+      `音声で入れました：${filled.join('・')}。登録する前に確かめてください。`,
+      r.deliveryDate && !r.shipDate ? `出荷予定日は話していないので ${fmtDate(shipDate.value)} のままです。` : '',
+      left.length ? `入れられなかった言葉：${left.join('　')}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    voiceNote.hidden = false;
+    updateButtons();
+    voiceNote.scrollIntoView({ block: 'center' });
+  }
+
   const form = h(
     'form',
     {
@@ -574,7 +707,9 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         if (!byMode.get(primaryMode)!.disabled) save(primaryMode);
       },
     },
-    h('h1', { class: 'page-title' }, task ? `${TYPE_LABELS[type]}を変更${isDraft ? '（仮登録）' : ''}` : `新規登録：${TYPE_LABELS[type]}`),
+    h('div', { class: 'title-row' }, h('h1', { class: 'page-title' }, task ? `${TYPE_LABELS[type]}を変更${isDraft ? '（仮登録）' : ''}` : `新規登録：${TYPE_LABELS[type]}`), voice?.button),
+    voice?.panel,
+    voice ? voiceNote : null,
     task ? null : h('p', {}, h('a', { href: '#/new' }, '種別を選び直す')),
     isDraft ? h('p', { class: 'note-box' }, '仮登録です。出荷予定日・品目などが決まったら「本登録する」を押してください。') : null,
     field('部門', department),
