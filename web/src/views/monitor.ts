@@ -7,6 +7,7 @@ import { isDragging, sortable } from '../reorder';
 import { deptName, loadMasters, state } from '../state';
 import {
   applyPending,
+  assigneeLine,
   byOrder,
   cardDate,
   compareTasks,
@@ -22,6 +23,7 @@ import {
   replaceTask,
   saveOrder,
   shippingLine,
+  whenBlock,
   statusBar,
   statusPill,
   stickyPlaces,
@@ -394,7 +396,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     }
   }
 
-  // カードの中身はスマホと同じ（tasks.ts）：「注」「納」・①②の品目・出荷方法と担当・備考
+  // カードの中身はスマホと同じ（tasks.ts）：「注」「納」・出荷方法・①②の品目・担当・備考
   function card(t: TaskView): HTMLElement {
     const late = isLate(t, today);
     const draft = t.status === 'draft';
@@ -412,11 +414,14 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         { class: 'mon-card-main' },
         top.length ? h('div', { class: 'mon-card-top' }, top) : null,
         partiesLine(t, 'mon-title'),
+        // 2列・狭い画面のときだけ出す（1列のときは中央の whenBlock）
+        shippingLine(t, 'ship-line'),
         itemsList(t, 'mon-items'),
-        shippingLine(t, 'mon-meta'),
+        assigneeLine(t, 'mon-meta'),
         noteLine(t, 'mon-meta mon-note'),
         isCompleted(t) ? doneStamp(t.id) : null,
       ),
+      whenBlock(t),
       // 状態のボタンはカードの右側に置く（仮登録は本登録するまでボタンなし）
       statusBar(t, onChanged, { big: true, confirmBack: true }) ?? h('div', { class: 'mon-side' }, statusPill(t.status)),
     );

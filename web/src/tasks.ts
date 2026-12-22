@@ -1,7 +1,7 @@
 // タスクの表示とAPI呼び出しの共通部分。種別・状態の名前と工程のルールは GAS 側と同じものを使う。
 import { NS } from './ns';
 import { itemShortText } from '../../gas/src/core/calendar';
-import { circled, deliveryText } from '../../gas/src/core/shipping';
+import { circled, deliveryParts, deliveryText, md } from '../../gas/src/core/shipping';
 import type { TaskItem, TaskStatus, TaskType } from '../../gas/src/core/types';
 import { byOrder, isDueSoon } from '../../gas/src/core/due';
 import {
@@ -360,8 +360,9 @@ export async function cancelTask(t: TaskView): Promise<TaskView | null> {
 
 // ---------- カードの中身（スマホ・現場モニター共通。2026-12-21 岡宗さんの指示） ----------
 // 「注」注文主または件名　「納」納品先
+// 出荷方法：ヤマト 12/22 14-16着（モニターの1列表示では、カードの中央に大きく出す）
 // ①品目1 ②品目2 …
-// 出荷方法：ヤマト 12/22 14-16着　担当：〇〇
+// 担当：〇〇
 // 備考：…
 
 /** 1行目。業務タスクは件名だけ（注・納の印がないので見分けやすい） */
@@ -382,17 +383,32 @@ export function itemsList(t: TaskView, cls: string): HTMLElement | null {
   );
 }
 
-/** 出荷方法（納品日・時間指定）か業務タスクの時間と、担当。前半は目立つように黒い字にする（2026-12-23 岡宗さんの指示） */
+const methodLabel = (t: TaskView) => (t.shippingMethod ? methodName(t.shippingMethod) : '');
+
+/** 出荷方法（納品日・時間指定）か、業務タスクの時間。品目の上に、注文主と同じ大きさで出す（2026-12-23 岡宗さんの指示） */
 export function shippingLine(t: TaskView, cls: string): HTMLElement | null {
-  const when =
-    t.type !== 'work'
-      ? `出荷方法：${deliveryText(t, t.shippingMethod ? methodName(t.shippingMethod) : '')}`
-      : t.deliveryTime
-        ? `時間：${t.deliveryTime}`
-        : '';
-  const who = t.assignees.length ? `担当：${t.assignees.map(staffName).join('・')}` : '';
-  if (!when && !who) return null;
-  return h('p', { class: cls }, when ? h('span', { class: 'ship-when' }, when) : null, when && who ? '　' : null, who || null);
+  if (t.type !== 'work') return h('p', { class: cls }, `出荷方法：${deliveryText(t, methodLabel(t))}`);
+  return t.deliveryTime ? h('p', { class: cls }, `時間：${t.deliveryTime}まで`) : null;
+}
+
+/** 現場モニターのカード中央に大きく出す、出荷方法・日付・時間。上の段に方法と日付、下の段に時間（なければ日付） */
+export function whenBlock(t: TaskView): HTMLElement | null {
+  const work = t.type === 'work';
+  if (work && !t.deliveryTime) return null;
+  const p = work ? { date: md(t.shipDate), time: t.deliveryTime, mark: 'まで' } : deliveryParts(t);
+  const method = work ? '' : methodLabel(t) || '出荷方法 未定';
+  const main = p.time || p.date;
+  const sub = [method, p.time ? p.date : ''].filter(Boolean).join(' ');
+  return h(
+    'div',
+    { class: 'mon-when' },
+    sub ? h('span', { class: 'mon-when-sub' }, sub) : null,
+    main ? h('strong', { class: 'mon-when-main' }, main, p.mark ? h('small', {}, p.mark) : null) : null,
+  );
+}
+
+export function assigneeLine(t: TaskView, cls: string): HTMLElement | null {
+  return t.assignees.length ? h('p', { class: cls }, `担当：${t.assignees.map(staffName).join('・')}`) : null;
 }
 
 export function noteLine(t: TaskView, cls: string): HTMLElement | null {
@@ -437,8 +453,9 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
       statusPill(t.status),
     ),
     partiesLine(t, 'task-title'),
+    shippingLine(t, 'ship-line'),
     itemsList(t, 'task-items'),
-    shippingLine(t, 'task-meta'),
+    assigneeLine(t, 'task-meta'),
     noteLine(t, 'task-note'),
     statusBar(t, onChanged),
     // 「済」のハンコ。本日・一覧・履歴（.checklist）の中だけで出す。キャンセルには付けない

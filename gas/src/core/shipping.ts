@@ -69,18 +69,27 @@ export function autoDeliveryDate(methodId: string, shipDate: string): string {
 }
 
 /** 2026-12-22 → 12/22 */
-function md(d: string): string {
+export function md(d: string): string {
   const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(d);
   return m ? `${Number(m[1])}/${Number(m[2])}` : '';
+}
+
+type DeliveryLike = { shippingMethod: string; deliveryDate: string; deliveryTime: string };
+
+/** 納品日・時間を分けて大きく出すとき用（現場モニター）。mark は「着」か空 */
+export function deliveryParts(t: DeliveryLike): { date: string; time: string; mark: string } {
+  const date = md(t.deliveryDate);
+  const time = timeLabel(t.shippingMethod, t.deliveryTime);
+  return { date, time, mark: (date || time) && !NO_ARRIVAL_MARK.includes(t.shippingMethod) ? '着' : '' };
 }
 
 /**
  * 出荷方法の1行の中身。例：「ヤマト 12/22 14-16着」「引取 12/22 10:30」「未定」
  * methodName は出荷方法の名前（未定なら空）
  */
-export function deliveryText(t: { shippingMethod: string; deliveryDate: string; deliveryTime: string }, methodName: string): string {
-  const when = [md(t.deliveryDate), timeLabel(t.shippingMethod, t.deliveryTime)].filter(Boolean).join(' ');
-  const mark = when && !NO_ARRIVAL_MARK.includes(t.shippingMethod) ? '着' : '';
+export function deliveryText(t: DeliveryLike, methodName: string): string {
+  const { date, time, mark } = deliveryParts(t);
+  const when = [date, time].filter(Boolean).join(' ');
   return [methodName || '未定', when ? `${when}${mark}` : ''].filter(Boolean).join(' ');
 }
 

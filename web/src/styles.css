@@ -1695,10 +1695,86 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   color: #6d4c00;
 }
 
-/* 出荷方法・時間：品名の下でも目立つように黒い字 */
-.ship-when {
+/* 出荷方法・時間：品目の上に、注文主と同じ大きさの黒い字で */
+.ship-line {
+  margin: 4px 0 2px;
   color: #000;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.35;
 }
+
+/* 現場モニター：注文主とボタンの間に、出荷方法・日付・時間を大きく */
+.mon-when {
+  flex: 0 0 auto;
+  width: 270px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #000;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.mon-when-sub {
+  font-size: 1.7rem;
+}
+
+.mon-when-main {
+  font-size: 3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-when-main small {
+  margin-left: 2px;
+  font-size: 0.5em;
+}
+
+.mon-list:not(.two-cols) .ship-line {
+  display: none;
+}
+
+/* 2列のときは中央に幅がないので、品目の上に1行で */
+.mon-list.two-cols .mon-when {
+  display: none;
+}
+
+.mon-list.two-cols .ship-line {
+  margin: 0 0 2px;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+/* 仮登録の印はボタンと同じ幅の右端に置き、中央の表示の位置をほかのカードとそろえる */
+.mon-list:not(.two-cols) .mon-side {
+  width: 440px;
+  text-align: right;
+}
+
+@media (max-width: 1100px) {
+  .mon-list:not(.two-cols) .mon-side { width: 380px; }
+  .mon-when { width: 200px; }
+  .mon-when-sub { font-size: 1.3rem; }
+  .mon-when-main { font-size: 2.3rem; }
+  .monitor .mon-list:not(.two-cols) .mon-card > .status-bar.big { width: 380px; }
+}
+
+@media (max-width: 700px) {
+  .mon-list:not(.two-cols) .mon-side { width: auto; }
+  .mon-list .mon-when { display: none; }
+  .mon-list:not(.two-cols) .ship-line { display: block; }
+  .monitor .mon-list:not(.two-cols) .mon-card > .status-bar.big { width: 100%; }
+}
+
+.checklist .task-card.is-closed .ship-line,
+.mon-card.is-closed .ship-line,
+.mon-card.is-closed .mon-when {
+  opacity: 0.55;
+}
+
+.mon-closed .mon-when-sub { font-size: 1.2rem; }
+.mon-closed .mon-when-main { font-size: 1.8rem; }
 
 /* 期限の時刻まで4時間を切ったもの（過ぎたものも、終わるまで） */
 .task-card.is-urgent,
