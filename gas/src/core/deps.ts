@@ -14,6 +14,17 @@ export interface Table<T> {
   remove(pred: (row: T) => boolean): number;
 }
 
+/** 音声入力で直した言葉（聞こえた言葉 → 正しい名前） */
+export interface VoiceWord {
+  id: string;
+  /** name=取引先・納品先・件名 item=品名 */
+  kind: 'name' | 'item';
+  heard: string;
+  correct: string;
+  count: number;
+  updatedAt: string;
+}
+
 export interface Db {
   staff: Table<Staff>;
   sessions: Table<Session>;
@@ -23,6 +34,7 @@ export interface Db {
   tasks: Table<Task>;
   taskItems: Table<TaskItem>;
   devices: Table<Device>;
+  voiceWords: Table<VoiceWord>;
 }
 
 /**

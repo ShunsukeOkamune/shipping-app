@@ -71,6 +71,7 @@ const KEYS: Record<keyof Db, string> = {
   tasks: 'id',
   taskItems: 'id',
   devices: 'id',
+  voiceWords: 'id',
 };
 
 type Store = Record<keyof Db, object[]>;
@@ -168,6 +169,7 @@ function seed(): Store {
       item('T00008', 2, 'ゆず', 3, 'kg', 1, 1),
     ],
     devices: [],
+    voiceWords: [],
   };
 }
 

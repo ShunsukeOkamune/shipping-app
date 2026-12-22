@@ -1,6 +1,6 @@
 // 話した文を登録画面の欄に分ける処理
 import { describe, expect, it } from 'vitest';
-import { matchName, parseVoice, resolveTime, voiceDate, voiceNumber, voiceTime, type VoiceContext } from '../src/core/voice';
+import { fixName, joinSpeech, learnPair, matchName, parseVoice, pickSpeech, resolveTime, voiceDate, voiceNumber, voiceTime, type VoiceContext } from '../src/core/voice';
 
 const ctx: VoiceContext = {
   today: '2026-12-22', // 火曜日
@@ -144,5 +144,32 @@ describe('今までの名前と見比べる', () => {
   });
   it('似ていなければ何も出さない', () => {
     expect(matchName('森林組合', known)).toEqual({ exact: '', near: [] });
+  });
+});
+
+describe('聞き違いを直す', () => {
+  const known = ['佐藤園芸', '花良治', 'ミカン'];
+  const words = [{ heard: 'ケラジ', correct: '花良治' }, { heard: '紅羊歯', correct: 'ベニシダ' }];
+  it('前に直した言葉は、次から正しい名前にする', () => {
+    expect(fixName('けらじ', known, words)).toEqual({ value: '花良治', near: ['花良治'] });
+    expect(fixName('紅羊歯 10.5ポット', known, words).value).toBe('ベニシダ 10.5ポット');
+    expect(fixName('みかん', known, words)).toEqual({ value: 'ミカン', near: [] });
+    expect(fixName('砂糖園芸', known, words)).toEqual({ value: '砂糖園芸', near: ['佐藤園芸'] });
+  });
+  it('登録済みの名前は、覚えた言葉より優先する', () => {
+    expect(fixName('佐藤園芸', known, [{ heard: '佐藤園芸', correct: '花良治' }]).value).toBe('佐藤園芸');
+  });
+  it('覚える組は、直したものだけ', () => {
+    expect(learnPair('けらじ', '花良治')).toEqual({ heard: 'けらじ', correct: '花良治' });
+    expect(learnPair('紅羊歯 10.5ポット', 'ベニシダ 10.5ポット')).toEqual({ heard: '紅羊歯', correct: 'ベニシダ' });
+    expect(learnPair('みかん', 'ミカン')).toBe(null);
+    expect(learnPair('けらじ', '')).toBe(null);
+  });
+  it('重なって届いた聞き取り結果をつなぐ', () => {
+    expect(joinSpeech(['注文主は', '注文主は佐藤園芸', '品名はミカン'])).toBe('注文主は佐藤園芸、品名はミカン');
+  });
+  it('知っている名前が入った候補を選ぶ', () => {
+    expect(pickSpeech(['注文主は砂糖園芸', '注文主は佐藤園芸'], known)).toBe('注文主は佐藤園芸');
+    expect(pickSpeech(['あ', 'い'], known)).toBe('あ');
   });
 });

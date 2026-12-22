@@ -227,6 +227,8 @@ export function nameKey(s: string): string {
     .normalize('NFKC')
     .replace(/株式会社|有限会社|合同会社|\((株|有|同)\)|[\s・.、。]/g, '')
     .replace(/(様|さん|さま|御中)$/, '')
+    // ひらがなとカタカナの違いは同じとみなす（みかん・ミカン）
+    .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
     .toLowerCase();
 }
 
@@ -262,6 +264,71 @@ export function matchName(spoken: string, known: string[]): { exact: string; nea
     .filter((x) => x.score >= 0.5)
     .sort((a, b) => b.score - a.score);
   return { exact: '', near: near.slice(0, 3).map((x) => x.n) };
+}
+
+/** 覚えた直し方のうち、この言葉に当たるもの。品名はうしろの規格（空白のあと）を残して前だけ直す */
+function learnedName(spoken: string, words: { heard: string; correct: string }[]): string {
+  const of = (s: string) => {
+    const key = nameKey(s);
+    return key ? words.find((w) => nameKey(w.heard) === key)?.correct ?? '' : '';
+  };
+  const whole = of(spoken);
+  if (whole) return whole;
+  const at = spoken.indexOf(' ');
+  const front = at > 0 ? of(spoken.slice(0, at)) : '';
+  return front ? `${front}${spoken.slice(at)}` : '';
+}
+
+/** 話した名前を直す。登録済みの名前 → 前に直した記録 → 似た名前の候補 の順に見る */
+export function fixName(spoken: string, known: string[], words: { heard: string; correct: string }[]): { value: string; near: string[] } {
+  const m = matchName(spoken, known);
+  if (m.exact) return { value: m.exact, near: [] };
+  const learned = learnedName(spoken, words);
+  if (learned) return { value: learned, near: Array.from(new Set([learned, ...m.near])).slice(0, 3) };
+  return { value: spoken, near: m.near };
+}
+
+/** 話した名前と、登録した名前から、覚える組を作る。うしろの規格が同じなら除く。直していなければ null */
+export function learnPair(spoken: string, registered: string): { heard: string; correct: string } | null {
+  const a = spoken.trim().split(/\s+/);
+  const b = registered.trim().split(/\s+/);
+  while (a.length > 1 && b.length > 1 && a[a.length - 1] === b[b.length - 1]) {
+    a.pop();
+    b.pop();
+  }
+  const heard = a.join(' ');
+  const correct = b.join(' ');
+  return !nameKey(heard) || !nameKey(correct) || nameKey(heard) === nameKey(correct) ? null : { heard, correct };
+}
+
+/**
+ * ブラウザの聞き取り結果をつなぐ。Android では「注文主は」「注文主は佐藤園芸」のように、
+ * 前の分を含んだ結果が続けて届くことがあるので、含んでいれば置き換える
+ */
+export function joinSpeech(parts: string[]): string {
+  const out: string[] = [];
+  for (const p of parts.map((s) => s.trim()).filter(Boolean)) {
+    const last = out[out.length - 1];
+    if (last !== undefined && p.startsWith(last)) out[out.length - 1] = p;
+    else out.push(p);
+  }
+  return out.join('、');
+}
+
+/** 聞き取りの候補がいくつかあるとき、知っている名前が一番多く入っているものを選ぶ（同じなら先のもの） */
+export function pickSpeech(alternatives: string[], known: string[]): string {
+  const keys = known.map(nameKey).filter((k) => k.length >= 2);
+  let best = alternatives[0] ?? '';
+  let top = -1;
+  for (const a of alternatives) {
+    const v = nameKey(a);
+    const n = keys.filter((k) => v.includes(k)).length;
+    if (n > top) {
+      top = n;
+      best = a;
+    }
+  }
+  return best;
 }
 
 /** 値の前後の句読点と、「です」「でお願いします」などの言い回しを落とす */

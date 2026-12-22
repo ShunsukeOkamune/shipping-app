@@ -52,7 +52,11 @@ export class SheetTable<T extends object> implements Table<T> {
 
   private sheet(): GoogleAppsScript.Spreadsheet.Sheet {
     if (this.sh) return this.sh;
-    const sh = this.ss.getSheetByName(this.def.name);
+    let sh = this.ss.getSheetByName(this.def.name);
+    if (!sh && this.def.autoCreate) {
+      sh = this.ss.insertSheet(this.def.name, this.ss.getSheets().length);
+      sh.setFrozenRows(1);
+    }
     if (!sh) throw new Error(`シート ${this.def.name} がありません。setup() を実行してください`);
     return (this.sh = sh);
   }
@@ -60,6 +64,10 @@ export class SheetTable<T extends object> implements Table<T> {
   /** 見出しと全行を1回の読み取りで取る（スプレッドシートへの問い合わせ回数を減らすと速くなる） */
   private load(): T[] {
     if (this.rows) return this.rows;
+    if (this.def.autoCreate && !this.ss.getSheetByName(this.def.name)) {
+      this.head = [];
+      return (this.rows = []);
+    }
     const values = this.sheet().getDataRange().getValues();
     this.head = (values[0] ?? []).map(String);
     const header = this.head;

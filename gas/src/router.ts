@@ -7,6 +7,7 @@ import * as auth from './handlers/auth';
 import * as devices from './handlers/devices';
 import { getMasters, setDefaultShippingMethod } from './handlers/masters';
 import * as tasks from './handlers/tasks';
+import { voiceLearn, voiceNames } from './handlers/voice';
 
 export interface Platform {
   /** 書き込みを直列化する（GASでは LockService） */
@@ -47,6 +48,9 @@ const routes: Record<string, Route> = {
   'tasks.update': { role: 'staff', write: true, run: (d, c, p) => tasks.updateTask(d, c, p) },
   'tasks.transition': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.transitionTask(d, c, p) },
   'tasks.reorder': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.reorderTasks(d, c, p) },
+
+  'voice.names': { role: 'staff', write: false, run: (d) => voiceNames(d) },
+  'voice.learn': { role: 'staff', write: true, run: (d, _c, p) => voiceLearn(d, p) },
 
   'admin.staff.list': { role: 'admin', write: false, run: (d) => admin.listStaff(d) },
   'admin.staff.create': { role: 'admin', write: true, run: (d, c, p) => admin.createStaff(d, c, p) },

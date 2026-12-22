@@ -24,9 +24,9 @@ import {
   type TaskView,
   fmtDate,
 } from '../tasks';
-import { h, mount, toast } from '../ui';
+import { confirmDialog, h, mount, toast } from '../ui';
 import { resolveTime, type VoiceItem, type VoiceResult } from '../../../gas/src/core/voice';
-import { voiceInput } from './voiceInput';
+import { learnNames, voiceInput } from './voiceInput';
 
 const TYPE_HELP: Record<TaskType, string> = {
   order: '卸先など、納品書が必要な注文（店舗の客注発送は含めない）',
@@ -538,6 +538,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     const job = call<TaskView>(task ? 'tasks.update' : 'tasks.create', payload, { write: true });
     const doneLabel = mode === 'register' ? '本登録しました' : mode === 'draft' ? '仮登録しました' : task ? '変更を保存しました' : '登録しました';
     const name = headInput.value.trim();
+    const fixed = Array.from(heard.values(), (x) => ({ kind: x.kind, heard: x.heard, registered: x.now() }));
 
     if (task) {
       // 変更：保存を待たずに詳細画面へ。詳細は入力した内容で先に出し、保存が終わったら読み直す
@@ -562,6 +563,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         const old = getCached<Detail>(`detail.${saved.id}`);
         cacheDetail({ task: saved, history: old?.history ?? [], canBack: false });
         toast(`「${name}」を${doneLabel}`);
+        learnNames(fixed);
         notifyChanged();
       })
       .catch((e: unknown) => {
@@ -618,7 +620,10 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     return { result, time: voiceTime, problems };
   }
 
-  function applyVoice(r: VoiceResult, voiceTime: string, problems: string[]) {
+  /** 音声で入れた名前。登録のときに、話した言葉と比べて違っていれば覚える */
+  const heard = new Map<object, { kind: 'name' | 'item'; heard: string; now: () => string }>();
+
+  function applyVoice(r: VoiceResult, voiceTime: string, problems: string[], spoken: VoiceResult) {
     const change = (el: HTMLElement) => el.dispatchEvent(new Event('change', { bubbles: true }));
     const filled: string[] = [];
     // 部門 → 出荷方法 → 出荷予定日 → 納品日 の順に入れる（前のものが、あとの初期値を変えるため）
@@ -629,10 +634,12 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     }
     if (r.head) {
       headInput.value = r.head;
+      if (shipping) heard.set(headInput, { kind: 'name', heard: spoken.head!, now: () => headInput.value });
       filled.push(shipping ? '注文主または件名' : '件名');
     }
     if (r.shipTo) {
       shipToName.value = r.shipTo;
+      heard.set(shipToName, { kind: 'name', heard: spoken.shipTo!, now: () => shipToName.value });
       filled.push('納品先');
     }
     if (r.orderDate) {
@@ -663,12 +670,16 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       filled.push('時間指定');
     }
     if (r.items.length) {
-      for (const it of r.items) {
+      r.items.forEach((it, i) => {
         // 空の行があればそこへ、品名を話していなければ最後の行へ、それ以外は行を足す（入力済みの品目は消さない）
         const last = rows[rows.length - 1];
         if (it.itemName && Object.values(last.get()).some((x) => x.trim())) addItemRow();
-        rows[rows.length - 1].fill(it);
-      }
+        const row = rows[rows.length - 1];
+        row.fill(it);
+        if (it.itemName) {
+          heard.set(row, { kind: 'item', heard: spoken.items[i].itemName, now: () => (rows.includes(row) ? row.get().itemName : '') });
+        }
+      });
       filled.push('品目');
     }
     if (r.assignees) {
@@ -697,6 +708,15 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     voiceNote.scrollIntoView({ block: 'center' });
   }
 
+  /** 種別を選び直すと入力した内容が消えるので、何か入れてあれば確かめる（2026-12-22 岡宗さんの指示） */
+  let blank = '';
+  async function reselect(e: Event) {
+    const typed = retry !== null || JSON.stringify(payloadOf()) !== blank || !!voice?.panel.querySelector('textarea')?.value.trim();
+    if (!typed) return;
+    e.preventDefault();
+    if (await confirmDialog('入力した内容は消えます。\n種別の選択に戻りますか？', '戻る', true, 'キャンセル')) location.hash = '#/new';
+  }
+
   const form = h(
     'form',
     {
@@ -710,7 +730,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     h('div', { class: 'title-row' }, h('h1', { class: 'page-title' }, task ? `${TYPE_LABELS[type]}を変更${isDraft ? '（仮登録）' : ''}` : `新規登録：${TYPE_LABELS[type]}`), voice?.button),
     voice?.panel,
     voice ? voiceNote : null,
-    task ? null : h('p', {}, h('a', { href: '#/new' }, '種別を選び直す')),
+    task ? null : h('p', {}, h('a', { href: '#/new', onclick: reselect }, '種別を選び直す')),
     isDraft ? h('p', { class: 'note-box' }, '仮登録です。出荷予定日・品目などが決まったら「本登録する」を押してください。') : null,
     field('部門', department),
     shipping ? field('注文主または件名', headInput, undefined, true) : field('件名', headInput, '例：剪定、草刈り', true),
@@ -763,6 +783,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   form.addEventListener('change', updateButtons);
   updateButtons();
   mount(main, form);
+  blank = JSON.stringify(payloadOf());
   if (retry) message.scrollIntoView({ block: 'center' });
   else headInput.focus();
 }

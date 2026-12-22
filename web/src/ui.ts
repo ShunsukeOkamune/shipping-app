@@ -118,7 +118,7 @@ function resetSwipe(el: HTMLElement): void {
 }
 
 /** 確認ダイアログ。OKなら true */
-export function confirmDialog(message: string, okLabel = 'OK', danger = false): Promise<boolean> {
+export function confirmDialog(message: string, okLabel = 'OK', danger = false, cancelLabel = 'やめる'): Promise<boolean> {
   return new Promise((resolve) => {
     const close = (v: boolean) => {
       overlay.remove();
@@ -134,7 +134,7 @@ export function confirmDialog(message: string, okLabel = 'OK', danger = false): 
         h(
           'div',
           { class: 'dialog-actions' },
-          h('button', { class: 'btn', onclick: () => close(false) }, 'やめる'),
+          h('button', { class: 'btn', onclick: () => close(false) }, cancelLabel),
           h('button', { class: danger ? 'btn danger' : 'btn primary', onclick: () => close(true) }, okLabel),
         ),
       ),

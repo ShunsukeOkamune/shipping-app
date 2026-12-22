@@ -1,5 +1,5 @@
 // GAS 上での Deps / Platform の実装。
-import type { Crypto, Db, Deps } from '../core/deps';
+import type { Crypto, Db, Deps, VoiceWord } from '../core/deps';
 import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from '../core/types';
 import type { Platform } from '../router';
 import { SHEETS } from '../schema';
@@ -74,6 +74,7 @@ export function createDb(ss: GoogleAppsScript.Spreadsheet.Spreadsheet): Db {
     tasks: new SheetTable<Task>(ss, SHEETS.tasks),
     taskItems: new SheetTable<TaskItem>(ss, SHEETS.taskItems),
     devices: new SheetTable<Device>(ss, SHEETS.devices),
+    voiceWords: new SheetTable<VoiceWord>(ss, SHEETS.voiceWords),
   };
 }
 

@@ -7,6 +7,8 @@ export interface SheetDef {
   name: string;
   key: string;
   columns: Record<string, ColType>;
+  /** シートがなくても空として読み、最初に書くときに作る（あとから増やした表。setup() のやり直しを不要にする） */
+  autoCreate?: boolean;
 }
 
 export const SHEETS = {
@@ -110,6 +112,13 @@ export const SHEETS = {
     name: 'AuditLog',
     key: 'at',
     columns: { at: 's', who: 's', action: 's', taskId: 's', before: 's', after: 's' },
+  },
+  // 音声入力の聞き違いを直した記録（2026-12-22 追加）。間違って覚えた行は消してよい
+  voiceWords: {
+    name: 'VoiceWords',
+    key: 'id',
+    columns: { id: 's', kind: 's', heard: 's', correct: 's', count: 'n', updatedAt: 's' },
+    autoCreate: true,
   },
 } satisfies Record<string, SheetDef>;
 
