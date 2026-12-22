@@ -1,6 +1,6 @@
 // タスク（受注・社内注文・業務タスク）の登録・変更・一覧・詳細・工程の変更・並べ替え。
 import type { Deps } from '../core/deps';
-import { AppError, type Task, type TaskItem, type TaskStatus, type TaskType } from '../core/types';
+import { AppError, type Task, type TaskItem, type TaskStatus, type TaskType, type Visibility } from '../core/types';
 import { byOrder } from '../core/due';
 import { isClockTime, isValidTime, timeKind } from '../core/shipping';
 import {
@@ -19,7 +19,7 @@ import {
   selectableStatuses,
   STATUS_LABELS,
 } from '../core/workflow';
-import { hasRole } from '../core/permissions';
+import { canSee, hasRole } from '../core/permissions';
 import type { Actor, AnyContext, AuthContext } from './auth';
 
 /** 受付経路 */
@@ -146,6 +146,13 @@ function items(v: unknown, type: TaskType, draft = false): ItemInput[] {
   return list;
 }
 
+/** 共有範囲。送ってこない古い画面からの変更では、今の範囲のままにする（知らないうちに全員に見えないように） */
+function visibility(v: unknown, keep: Visibility): Visibility {
+  if (v === undefined) return keep;
+  if (v !== '' && v !== 'private') throw new AppError('VALIDATION', '共有範囲を選んでください');
+  return v;
+}
+
 /** 業務タスクの時間（その日の何時までか）。空でもよい */
 function workTime(v: unknown): string {
   const s = str(v, '時間', 10);
@@ -168,7 +175,7 @@ function deliveryTime(v: unknown, method: string): string {
  * 受注・社内注文は同じ項目（2026-12-21 岡宗さんの指示）。必須は「注文主または件名」と品目で、出荷予定日は「未定」にできない。
  * 仮登録（draft）は「注文主または件名」だけ必須で、出荷予定日・品目は未定でよい。
  */
-function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = [], draft = false) {
+function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = [], draft = false, keepVisibility: Visibility = '') {
   const shipping = type !== 'work';
   if (shipping && !draft && !p.shipDate) {
     throw new AppError('VALIDATION', '出荷予定日を入れてください（決まっていないときは「仮登録」にしてください）');
@@ -191,6 +198,7 @@ function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = 
     sourceLink: shipping ? link(p.sourceLink) : '',
     assignees: assignees(deps, p.assignees, keepAssignees),
     fieldNote: str(p.fieldNote, '備考', 1000),
+    visibility: shipping ? ('' as const) : visibility(p.visibility, keepVisibility),
   };
 }
 
@@ -208,15 +216,15 @@ function nextTaskId(deps: Deps): string {
   return `T${String(max + 1).padStart(5, '0')}`;
 }
 
-/** 以前の状態名で保存された行も、今の状態名で扱う */
+/** 以前の状態名で保存された行も、今の状態名で扱う。共有範囲の列がないころの行は「全員」 */
 function norm(t: Task): Task {
-  const status = normalizeStatus(t.status);
-  return status === t.status ? t : { ...t, status };
+  return { ...t, status: normalizeStatus(t.status), visibility: t.visibility === 'private' ? 'private' : '' };
 }
 
-function getTask(deps: Deps, id: unknown): Task {
+/** 見られないタスクは「見つかりません」にする（あることも知らせない） */
+function getTask(deps: Deps, ctx: AnyContext, id: unknown): Task {
   const t = typeof id === 'string' ? deps.db.tasks.find((x) => x.id === id) : undefined;
-  if (!t) throw new AppError('NOT_FOUND', 'タスクが見つかりません。削除されたか、まだ読み込まれていない可能性があります');
+  if (!t || !canSee(t, ctx.staff)) throw new AppError('NOT_FOUND', 'タスクが見つかりません。削除されたか、まだ読み込まれていない可能性があります');
   return norm(t);
 }
 
@@ -319,7 +327,7 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
 
 export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): TaskView {
   const p = (payload ?? {}) as Input;
-  const task = getTask(deps, p.id);
+  const task = getTask(deps, ctx, p.id);
   if (p.version !== task.version) conflict();
   if (task.status === 'cancelled') {
     throw new AppError('VALIDATION', 'キャンセルしたタスクは変更できません。1段戻してから変更してください');
@@ -327,7 +335,11 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   // 仮登録は、register: true で本登録（未着手）にする。そのときは本登録と同じ確認をする
   const register = task.status === 'draft' && p.register === true;
   const draft = task.status === 'draft' && !register;
-  const f = fields(deps, task.type, p, task.assignees, draft);
+  const f = fields(deps, task.type, p, task.assignees, draft, task.visibility);
+  // 自分に見えなくなる切り替えは止める（ほかの人が登録したタスクを、担当でない人が隠してしまわないように）
+  if (f.visibility === 'private' && task.visibility !== 'private' && !canSee({ ...task, ...f }, ctx.staff)) {
+    throw new AppError('VALIDATION', 'ほかの人が登録したタスクです。「関係者だけ」にするには、自分も担当者に入れてください');
+  }
   const list = items(p.items, task.type, draft);
 
   const before: Partial<Task> & { items?: ItemInput[] } = {};
@@ -393,7 +405,7 @@ function cancelledFrom(deps: Deps, taskId: string): TaskStatus | null {
  */
 export function transitionTask(deps: Deps, ctx: AnyContext, payload: unknown): TaskView {
   const p = (payload ?? {}) as Input;
-  const task = getTask(deps, p.id);
+  const task = getTask(deps, ctx, p.id);
   if (ctx.device && task.department !== ctx.device.department) {
     throw new AppError('FORBIDDEN', 'このモニターの部門のタスクではありません');
   }
@@ -487,6 +499,7 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   }
 
   let list = all.filter((t) => {
+    if (!canSee(t, ctx.staff)) return false;
     if (dept && t.department !== dept) return false;
     if (types.length && !types.includes(t.type)) return false;
     if (scope === 'open') return !isClosed(t);
@@ -537,7 +550,7 @@ export function reorderTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
     throw new AppError('BAD_REQUEST', '並べ替えの指定が正しくありません');
   }
   const ids = Array.from(new Set(p.ids as string[]));
-  const tasks = ids.map((id) => getTask(deps, id));
+  const tasks = ids.map((id) => getTask(deps, ctx, id));
   if (ctx.device && tasks.some((t) => t.department !== ctx.device!.department)) {
     throw new AppError('FORBIDDEN', 'このモニターの部門のタスクではありません');
   }
@@ -554,7 +567,7 @@ export function reorderTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
  */
 export function deleteTask(deps: Deps, ctx: AuthContext, payload: unknown): { id: string } {
   const p = (payload ?? {}) as Input;
-  const task = getTask(deps, p.id);
+  const task = getTask(deps, ctx, p.id);
   if (!hasRole(ctx.staff.role, 'admin') && !ctx.staff.departments.includes(task.department)) {
     throw new AppError('FORBIDDEN', '自分の部門のタスクだけ削除できます');
   }
@@ -575,7 +588,7 @@ export function deleteTask(deps: Deps, ctx: AuthContext, payload: unknown): { id
 /** 詳細。明細と変更履歴（操作した人の名前つき）を返す */
 export function getTaskDetail(deps: Deps, ctx: AuthContext, payload: unknown) {
   const p = (payload ?? {}) as Input;
-  const task = getTask(deps, p.id);
+  const task = getTask(deps, ctx, p.id);
   const names = new Map<string, string>();
   deps.db.staff.all().forEach((s) => names.set(s.id, s.name));
   deps.db.devices.all().forEach((d) => names.set(d.id, `モニター：${d.name}`));

@@ -2097,3 +2097,9 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
 .voice-mic[hidden] {
   display: none;
 }
+
+/* 「関係者だけ」の業務タスクの印 */
+.badge.private {
+  background: #ede7f6;
+  color: #4527a0;
+}

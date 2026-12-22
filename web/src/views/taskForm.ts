@@ -299,6 +299,14 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   const sourceLink = h('input', { type: 'url', name: 'sourceLink', value: v.sourceLink ?? '', placeholder: 'https://', autocomplete: 'off' }) as HTMLInputElement;
   const fieldNote = h('textarea', { name: 'fieldNote', rows: 3, maxlength: 1000 }, v.fieldNote ?? '') as HTMLTextAreaElement;
 
+  // 共有範囲（業務タスクだけ）
+  const visibility = h(
+    'select',
+    { name: 'visibility' },
+    h('option', { value: '' }, '全員'),
+    h('option', { value: 'private', selected: v.visibility === 'private' }, '関係者だけ'),
+  ) as HTMLSelectElement;
+
   // 担当者：選んだ部門の人を先に並べる。無効になった人は、すでに担当なら残す
   const assigned = new Set(v.assignees ?? []);
   const assigneeBox = h('div', { class: 'checks' });
@@ -451,6 +459,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       });
     } else {
       payload.deliveryTime = time;
+      payload.visibility = visibility.value;
     }
     if (task) Object.assign(payload, { id: task.id, version: task.version });
     return payload;
@@ -781,6 +790,9 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         )
       : null,
     h('fieldset', { class: 'field' }, h('legend', {}, '担当者'), assigneeBox),
+    shipping
+      ? null
+      : field('共有範囲', visibility, '「関係者だけ」は、登録した人・担当者・管理者だけに見えます。現場モニターとカレンダーには出ません'),
     field('備考', fieldNote, '現場向けの補足（箱のサイズ、注意点など）'),
     shipping ? field('受付経路', channel) : null,
     shipping ? field('元資料リンク', sourceLink, 'FAX（PDF）やメールの保存先があれば') : null,

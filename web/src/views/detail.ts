@@ -2,7 +2,7 @@
 // 前回開いたときの内容をすぐ表示し、裏で最新に読み直す。
 import { deliveryText } from '../../../gas/src/core/shipping';
 import { normalizeStatus } from '../../../gas/src/core/workflow';
-import { call } from '../api';
+import { ApiError, call } from '../api';
 import { forgetTask, getCached, setCached } from '../cache';
 import { goHome } from '../nav';
 import { deptName, state } from '../state';
@@ -59,12 +59,14 @@ const FIELD_LABELS: Record<string, string> = {
   channel: '受付経路',
   sourceLink: '元資料',
   assignees: '担当者',
+  visibility: '共有範囲',
   fieldNote: '備考',
   items: '品目',
   status: '状態',
 };
 
 function fieldValue(k: string, v: unknown): string {
+  if (k === 'visibility') return v === 'private' ? '関係者だけ' : '全員';
   if (v === '' || v === null || v === undefined) return '（なし）';
   if (k === 'department') return deptName(String(v));
   if (k === 'status') return statusLabel(v);
@@ -120,6 +122,11 @@ export function renderDetail(main: HTMLElement, id: string): void {
       })
       .catch((e: unknown) => {
         if (!main.isConnected) return;
+        // 削除された・自分には見えなくなったタスクは、覚えている内容も消す
+        if (e instanceof ApiError && e.code === 'NOT_FOUND') {
+          forgetTask(id);
+          current = null;
+        }
         if (current) toast(e instanceof Error ? e.message : '最新の内容を読み込めませんでした', 'error');
         else mount(main, h('div', { class: 'page' }, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした')));
       });
@@ -243,6 +250,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
           row('納品先', t.shipToName),
           row('出荷方法', t.type === 'work' ? '' : deliveryText(t, t.shippingMethod ? methodName(t.shippingMethod) : '')),
           row('担当者', t.assignees.map(staffName).join('・')),
+          row('共有範囲', t.visibility === 'private' ? '関係者だけ（登録した人・担当者・管理者）' : ''),
           row('備考', t.fieldNote),
           row('受注日', t.orderDate ? fmtDate(t.orderDate) : ''),
           row('納品日', t.deliveryDate ? fmtDate(t.deliveryDate) : ''),

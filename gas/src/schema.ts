@@ -46,6 +46,8 @@ export const SHEETS = {
       // 2026-12-21 追加（列は右端に足される）
       deliveryTime: 's',
       sortKey: 'n',
+      // 2026-12-23 追加
+      visibility: 's',
     },
   },
   taskItems: {

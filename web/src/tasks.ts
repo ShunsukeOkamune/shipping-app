@@ -2,7 +2,7 @@
 import { NS } from './ns';
 import { itemShortText } from '../../gas/src/core/calendar';
 import { circled, deliveryParts, deliveryText, md } from '../../gas/src/core/shipping';
-import type { TaskItem, TaskStatus, TaskType } from '../../gas/src/core/types';
+import type { TaskItem, TaskStatus, TaskType, Visibility } from '../../gas/src/core/types';
 import { byOrder, isDueSoon } from '../../gas/src/core/due';
 import {
   canCancel,
@@ -37,6 +37,8 @@ export interface TaskView {
   shipToName: string;
   shippingMethod: string;
   deliveryTime: string;
+  /** private は「関係者だけ」 */
+  visibility?: Visibility;
   sortKey: number;
   assignees: string[];
   channel: string;
@@ -119,6 +121,11 @@ export function statusPill(s: TaskStatus): HTMLElement {
 
 export function typeBadge(t: TaskType): HTMLElement | null {
   return t === 'order' ? null : h('span', { class: `badge type-${t}` }, t === 'own' ? '社内注文' : '業務');
+}
+
+/** 「関係者だけ」の印（登録した人・担当者・管理者だけに見えるタスク） */
+export function privateBadge(t: TaskView): HTMLElement | null {
+  return t.visibility === 'private' ? h('span', { class: 'badge private' }, '🔒 関係者だけ') : null;
 }
 
 export function deptBadge(id: string): HTMLElement {
@@ -448,6 +455,7 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
         { class: 'task-head' },
         deptBadge(t.department),
         typeBadge(t.type),
+        privateBadge(t),
         h('span', { class: `task-date${late ? ' late' : ''}` }, cardDate(t, today)),
       ),
       statusPill(t.status),

@@ -283,7 +283,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
       // これからの予定は終わっていないものだけが返るので、押して終わらせたカードは手元の内容を残す
       if (v === 'open' && current) {
         const ids = new Set(r.tasks.map((t) => t.id));
-        const keep = current.tasks.filter((t) => !ids.has(t.id) && stickyFor('open').has(t.id));
+        const keep = current.tasks.filter((t) => isClosed(t) && !ids.has(t.id) && stickyFor('open').has(t.id));
         if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       }
       current = r;

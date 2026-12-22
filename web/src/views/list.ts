@@ -184,7 +184,7 @@ export function renderList(main: HTMLElement): () => void {
       if (!main.isConnected || key !== cacheKey()) return;
       // 一覧は終わっていないものだけが返ってくるので、押して終わらせたカードは手元の内容を残す
       const ids = new Set(r.tasks.map((t) => t.id));
-      const keep = (current?.tasks ?? []).filter((t) => !ids.has(t.id) && sticky.has(t.id));
+      const keep = (current?.tasks ?? []).filter((t) => isClosed(t) && !ids.has(t.id) && sticky.has(t.id));
       if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       current = r;
       setCached(key, r);
