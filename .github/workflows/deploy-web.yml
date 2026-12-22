@@ -49,7 +49,7 @@ jobs:
         if: ${{ vars.API_URL_DEV != '' }}
         run: |
           npm run build -w web -- --outDir dist-dev
-          sed -i 's/"name": "出荷タスク管理"/"name": "出荷タスク管理（開発用）"/; s/"short_name": "出荷管理"/"short_name": "出荷管理 開発"/' web/dist-dev/manifest.webmanifest
+          sed -i 's/"name": "タスク管理"/"name": "タスク管理（開発用）"/; s/"short_name": "タスク管理"/"short_name": "タスク管理 開発"/' web/dist-dev/manifest.webmanifest
           sed -i 's/"name": "出荷モニター"/"name": "出荷モニター（開発用）"/; s/"short_name": "出荷モニター"/"short_name": "出荷モニター 開発"/' web/dist-dev/manifest-monitor.webmanifest
           mv web/dist-dev web/dist/dev
         env:

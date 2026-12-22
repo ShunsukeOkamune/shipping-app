@@ -9,11 +9,11 @@ import './styles.css';
 enablePullToRefresh(location.search.includes('pull'));
 
 // 開発用の画面は、タブやホーム画面の名前でも分かるようにする
-if (IS_DEV_SCREEN) document.title = '出荷管理（開発用）';
+if (IS_DEV_SCREEN) document.title = 'タスク管理（開発用）';
 
 /**
  * 現場モニターのときは、タブの名前・ホーム画面に追加したときの名前とアイコンを「出荷モニター」にする
- * （2026-12-21 岡宗さんの指示。担当者用の「出荷管理」と見分けるため）
+ * （2026-12-21 岡宗さんの指示。担当者用の「タスク管理」と見分けるため）
  */
 let monitorBranded = false;
 function brandAsMonitor(): void {
@@ -73,7 +73,7 @@ function shell(active: string): HTMLElement {
     h(
       'header',
       { class: 'topbar' },
-      h('a', { href: '#/', class: 'brand' }, '出荷管理', IS_DEV_SCREEN ? h('span', { class: 'dev-badge' }, '開発用') : null),
+      h('a', { href: '#/', class: 'brand' }, 'タスク管理', IS_DEV_SCREEN ? h('span', { class: 'dev-badge' }, '開発用') : null),
       h(
         'nav',
         { class: 'nav' },

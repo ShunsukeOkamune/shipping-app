@@ -114,7 +114,7 @@ export async function renderLogin(root: HTMLElement, onDone: () => void): Promis
         });
       },
     },
-    h('h1', { class: 'app-title' }, '出荷管理', IS_DEV_SCREEN ? h('span', { class: 'dev-badge' }, '開発用') : null),
+    h('h1', { class: 'app-title' }, 'タスク管理', IS_DEV_SCREEN ? h('span', { class: 'dev-badge' }, '開発用') : null),
     h('h2', { class: 'section-title' }, '1. 名前を選ぶ'),
     list.length ? nameGrid : h('p', { class: 'muted' }, '担当者が登録されていません。管理者に連絡してください。'),
     h('h2', { class: 'section-title' }, '2. PINを入力'),

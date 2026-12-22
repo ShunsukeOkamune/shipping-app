@@ -1,6 +1,6 @@
 {
-  "name": "出荷タスク管理",
-  "short_name": "出荷管理",
+  "name": "タスク管理",
+  "short_name": "タスク管理",
   "description": "岡宗農園の出荷・作業タスク管理",
   "lang": "ja",
   "start_url": "./",
