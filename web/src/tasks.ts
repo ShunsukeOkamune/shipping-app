@@ -360,7 +360,7 @@ export async function cancelTask(t: TaskView): Promise<TaskView | null> {
 
 // ---------- カードの中身（スマホ・現場モニター共通。2026-12-21 岡宗さんの指示） ----------
 // 「注」注文主または件名　「納」納品先
-// 出荷方法：ヤマト 12/22 14-16着（モニターの1列表示では、カードの中央に大きく出す）
+// ヤマト 12/22 14-16着（モニターの1列表示では、カードの中央に大きく出す）
 // ①品目1 ②品目2 …
 // 担当：〇〇
 // 備考：…
@@ -387,7 +387,7 @@ const methodLabel = (t: TaskView) => (t.shippingMethod ? methodName(t.shippingMe
 
 /** 出荷方法（納品日・時間指定）か、業務タスクの時間。品目の上に、注文主と同じ大きさで出す（2026-12-23 岡宗さんの指示） */
 export function shippingLine(t: TaskView, cls: string): HTMLElement | null {
-  if (t.type !== 'work') return h('p', { class: cls }, `出荷方法：${deliveryText(t, methodLabel(t))}`);
+  if (t.type !== 'work') return h('p', { class: cls }, deliveryText(t, methodLabel(t)));
   return t.deliveryTime ? h('p', { class: cls }, `時間：${t.deliveryTime}まで`) : null;
 }
 
@@ -396,7 +396,7 @@ export function whenBlock(t: TaskView): HTMLElement | null {
   const work = t.type === 'work';
   if (work && !t.deliveryTime) return null;
   const p = work ? { date: md(t.shipDate), time: t.deliveryTime, mark: 'まで' } : deliveryParts(t);
-  const method = work ? '' : methodLabel(t) || '出荷方法 未定';
+  const method = work ? '' : methodLabel(t) || '未定';
   const main = p.time || p.date;
   const sub = [method, p.time ? p.date : ''].filter(Boolean).join(' ');
   return h(
