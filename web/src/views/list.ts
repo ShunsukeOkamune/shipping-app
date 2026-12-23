@@ -57,7 +57,7 @@ function select(options: [string, string][], value: string, onChange: (v: string
 export function renderList(main: HTMLElement): () => void {
   const f = loadFilter();
   // 押したカードは、終わったり絞り込みの状態から外れたりしても、アプリを開き直すまでその場に残す
-  const sticky = stickyPlaces('list');
+  const sticky = stickyPlaces(`list.${state.me?.id ?? ''}`);
   const save = () => {
     localStorage.setItem(FILTER_KEY, JSON.stringify(f));
     // 絞り込みを変えたら、その条件で前回読んだ内容をすぐ出し、最新を読み直す

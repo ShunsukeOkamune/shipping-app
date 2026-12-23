@@ -509,6 +509,11 @@ export function stickyPlaces(name: string) {
     has(id: string): boolean {
       return kept[id] !== undefined;
     },
+    /** 覚えた場所をすべて忘れる（アプリを開き直したときと同じ） */
+    clear() {
+      kept = {};
+      sessionStorage.removeItem(key);
+    },
     /** 押されたカードの今の場所を覚える */
     keep(id: string) {
       const p = shown.get(id);

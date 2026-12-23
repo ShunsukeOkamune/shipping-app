@@ -2108,3 +2108,8 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
 fieldset.field[hidden] {
   display: none;
 }
+
+/* 本日の一番下の「終了タスクを移動」 */
+.move-closed {
+  margin-top: 12px;
+}

@@ -20,6 +20,8 @@ import {
   type TaskList,
   type TaskView,
 } from '../tasks';
+import { NS } from '../ns';
+import { state } from '../state';
 import { h, mount, toast } from '../ui';
 import { installGuide } from './install';
 
@@ -29,6 +31,8 @@ export function renderToday(main: HTMLElement): () => void {
   const body = h('div', { class: 'checklist' }, h('p', { class: 'center muted' }, '読み込み中…'));
   const title = h('h1', { class: 'page-title' }, '本日');
   const status = h('p', { class: 'muted small updated' });
+  const moveBtn = h('button', { type: 'button', class: 'btn block move-closed', onclick: moveClosed }, '終了タスクを移動') as HTMLButtonElement;
+  moveBtn.disabled = true;
   mount(
     main,
     h(
@@ -38,11 +42,16 @@ export function renderToday(main: HTMLElement): () => void {
       h('div', { class: 'row-between' }, title, mineToggle(() => current && draw(current))),
       body,
       status,
+      moveBtn,
     ),
   );
 
-  // 押したカードは、アプリを開き直すまで元の欄・元の順番にとどめる
-  const sticky = stickyPlaces('today');
+  // 終わったカードは、アプリを開き直すか「終了タスクを移動」を押すまで、元の欄・元の順番にとどめる。
+  // 覚えるのはこの端末の、ログインしている人の分だけなので、ほかの人の画面には影響しない（2026-12-23 岡宗さんの指示）
+  const who = state.me?.id ?? '';
+  const sticky = stickyPlaces(`today.${who}`);
+  /** アプリを開いてから一度でも最新を読んだか（開き直した直後は、終わったものをとどめない） */
+  const LOADED_KEY = `${NS}todayLoaded.${who}`;
   let current = getCached<TaskList>(CACHE_KEY);
   if (current) {
     draw(current);
@@ -80,6 +89,7 @@ export function renderToday(main: HTMLElement): () => void {
       const left = list.filter((t) => !isClosed(t)).length;
       return left === list.length ? `${list.length}件` : `残り${left}件／全${list.length}件`;
     };
+    moveBtn.disabled = !placed.some((x) => isClosed(x.t) && x.s !== 'closed');
     const openLeft = open.filter((t) => !isClosed(t)).length;
     mount(
       body,
@@ -95,6 +105,14 @@ export function renderToday(main: HTMLElement): () => void {
     );
   }
 
+  /** 終わったカードを「終わったもの」へまとめる。アプリを開き直したときと同じなので、一覧にとどめた分も片付ける */
+  function moveClosed() {
+    sticky.clear();
+    stickyPlaces(`list.${who}`).clear();
+    if (current) draw(current);
+    toast('終わったタスクを「終わったもの」に移しました');
+  }
+
   function reorder(ids: string[]) {
     saveOrder(ids, current?.tasks ?? [], () => current && draw(current));
   }
@@ -106,6 +124,9 @@ export function renderToday(main: HTMLElement): () => void {
     try {
       const r = await call<TaskList>('tasks.list', { scope: 'today' });
       if (!main.isConnected) return;
+      // 見ている間にほかの人が終わらせたカードも、勝手に動かさずその場に残す
+      if (sessionStorage.getItem(LOADED_KEY)) r.tasks.filter(isClosed).forEach((t) => sticky.keep(t.id));
+      sessionStorage.setItem(LOADED_KEY, '1');
       current = r;
       setCached(CACHE_KEY, r);
       draw(r);
