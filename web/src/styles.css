@@ -2103,3 +2103,8 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   background: #ede7f6;
   color: #4527a0;
 }
+
+/* 「自分だけ」のときは担当者の欄を出さない */
+fieldset.field[hidden] {
+  display: none;
+}

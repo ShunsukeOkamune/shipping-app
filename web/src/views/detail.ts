@@ -1,6 +1,7 @@
 ﻿// 詳細：全項目、明細、状態の変更（横並びボタン・キャンセル・キャンセルの取り消し）、変更履歴。
 // 前回開いたときの内容をすぐ表示し、裏で最新に読み直す。
 import { deliveryText } from '../../../gas/src/core/shipping';
+import type { Visibility } from '../../../gas/src/core/types';
 import { normalizeStatus } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { forgetTask, getCached, setCached } from '../cache';
@@ -22,6 +23,7 @@ import {
   taskHeading,
   transition,
   TYPE_LABELS,
+  VISIBILITY_LABELS,
   waitSaving,
   type TaskView,
 } from '../tasks';
@@ -66,7 +68,7 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 function fieldValue(k: string, v: unknown): string {
-  if (k === 'visibility') return v === 'private' ? '関係者だけ' : '全員';
+  if (k === 'visibility') return VISIBILITY_LABELS[(v || '') as Visibility] ?? '';
   if (v === '' || v === null || v === undefined) return '（なし）';
   if (k === 'department') return deptName(String(v));
   if (k === 'status') return statusLabel(v);
@@ -250,7 +252,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
           row('納品先', t.shipToName),
           row('出荷方法', t.type === 'work' ? '' : deliveryText(t, t.shippingMethod ? methodName(t.shippingMethod) : '')),
           row('担当者', t.assignees.map(staffName).join('・')),
-          row('共有範囲', t.visibility === 'private' ? '関係者だけ（登録した人・担当者・管理者）' : ''),
+          row('共有範囲', t.visibility === 'private' ? '関係者だけ（登録した人・担当者・管理者）' : t.visibility === 'self' ? '自分だけ（ほかの人には見えません）' : ''),
           row('備考', t.fieldNote),
           row('受注日', t.orderDate ? fmtDate(t.orderDate) : ''),
           row('納品日', t.deliveryDate ? fmtDate(t.deliveryDate) : ''),

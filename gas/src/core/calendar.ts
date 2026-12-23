@@ -61,7 +61,7 @@ export function taskUrl(appUrl: string, id: string): string {
 }
 
 /**
- * 予定の中身。カレンダーに載せないとき（キャンセル・予定日なし・関係者だけのタスク）は null。
+ * 予定の中身。カレンダーに載せないとき（キャンセル・予定日なし・関係者だけ・自分だけのタスク）は null。
  * - 名前：注文主または件名 品目 数量。終わったものは先頭に「✓」、仮登録は「［仮］」。
  *   種別（社内・業務）は入れない（2026-12-23 岡宗さんの指示）
  *   部門はカレンダーを部門ごとに分けて色で見分けるので、名前には入れない（2026-12-20 岡宗さんの指示）
@@ -70,7 +70,7 @@ export function taskUrl(appUrl: string, id: string): string {
  * - 説明欄：状態・納品先・出荷方法（納品日・時間指定）・品目・担当・備考・詳細画面へのリンク。金額・住所・電話は載せない
  */
 export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): EventSpec | null {
-  if (task.status === 'cancelled' || task.visibility === 'private') return null;
+  if (task.status === 'cancelled' || task.visibility) return null;
   const draft = task.status === 'draft';
   const day = draft ? draftDate(task) : task.shipDate;
   if (!isDateString(day)) return null;

@@ -37,7 +37,7 @@ export interface TaskView {
   shipToName: string;
   shippingMethod: string;
   deliveryTime: string;
-  /** private は「関係者だけ」 */
+  /** private は「関係者だけ」、self は「自分だけ」 */
   visibility?: Visibility;
   sortKey: number;
   assignees: string[];
@@ -123,9 +123,11 @@ export function typeBadge(t: TaskType): HTMLElement | null {
   return t === 'order' ? null : h('span', { class: `badge type-${t}` }, t === 'own' ? '社内注文' : '業務');
 }
 
-/** 「関係者だけ」の印（登録した人・担当者・管理者だけに見えるタスク） */
+export const VISIBILITY_LABELS: Record<Visibility, string> = { '': '全員', private: '関係者だけ', self: '自分だけ' };
+
+/** 「関係者だけ」「自分だけ」の印 */
 export function privateBadge(t: TaskView): HTMLElement | null {
-  return t.visibility === 'private' ? h('span', { class: 'badge private' }, '🔒 関係者だけ') : null;
+  return t.visibility ? h('span', { class: 'badge private' }, `🔒 ${VISIBILITY_LABELS[t.visibility]}`) : null;
 }
 
 export function deptBadge(id: string): HTMLElement {
@@ -415,7 +417,7 @@ export function whenBlock(t: TaskView): HTMLElement | null {
 }
 
 export function assigneeLine(t: TaskView, cls: string): HTMLElement | null {
-  return t.assignees.length ? h('p', { class: cls }, `担当：${t.assignees.map(staffName).join('・')}`) : null;
+  return t.assignees.length && t.visibility !== 'self' ? h('p', { class: cls }, `担当：${t.assignees.map(staffName).join('・')}`) : null;
 }
 
 export function noteLine(t: TaskView, cls: string): HTMLElement | null {

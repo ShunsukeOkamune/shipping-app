@@ -8,6 +8,7 @@
 // - 「登録する」を押したら通信を待たずに次の画面へ進み、保存は裏で行う。失敗したら入力内容を残して入力画面に戻す
 import { NS } from '../ns';
 import { autoDeliveryDate, TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
+import type { Visibility } from '../../../gas/src/core/types';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { getCached } from '../cache';
@@ -20,6 +21,7 @@ import {
   setEdited,
   trackSaving,
   TYPE_LABELS,
+  VISIBILITY_LABELS,
   waitSaving,
   type TaskItem,
   type TaskType,
@@ -299,17 +301,44 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   const sourceLink = h('input', { type: 'url', name: 'sourceLink', value: v.sourceLink ?? '', placeholder: 'https://', autocomplete: 'off' }) as HTMLInputElement;
   const fieldNote = h('textarea', { name: 'fieldNote', rows: 3, maxlength: 1000 }, v.fieldNote ?? '') as HTMLTextAreaElement;
 
-  // 共有範囲（業務タスクだけ）
-  const visibility = h(
-    'select',
-    { name: 'visibility' },
-    h('option', { value: '' }, '全員'),
-    h('option', { value: 'private', selected: v.visibility === 'private' }, '関係者だけ'),
-  ) as HTMLSelectElement;
+  // 共有範囲（業務タスクだけ）。1回のタップで選べるようにボタンで並べる。
+  // 「自分だけ」なら担当者は自分に決まるので、担当者の欄を出さない（2026-12-23 岡宗さんの指示：タップを減らす）
+  let visibility: Visibility = v.visibility ?? '';
+  const visibilityChips = h('div', { class: 'chips' });
+  const visibilityHelp = h('small', { class: 'muted' });
+  const VISIBILITY_HELP: Record<Visibility, string> = {
+    '': '全員の画面と、現場モニター・カレンダーに出ます',
+    private: '登録した人・担当者・管理者だけに見えます。現場モニターとカレンダーには出ません',
+    self: '登録した本人だけに見えます（管理者にも見えません）。担当者は自分になります。現場モニターとカレンダーには出ません',
+  };
+  function drawVisibility() {
+    mount(
+      visibilityChips,
+      ...(Object.keys(VISIBILITY_LABELS) as Visibility[]).map((x) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: `chip${x === visibility ? ' on' : ''}`,
+            'aria-pressed': x === visibility ? 'true' : 'false',
+            onclick: () => {
+              visibility = x;
+              drawVisibility();
+            },
+          },
+          VISIBILITY_LABELS[x],
+        ),
+      ),
+    );
+    visibilityHelp.textContent = VISIBILITY_HELP[visibility];
+    assigneeField.hidden = !shipping && visibility === 'self';
+  }
 
   // 担当者：選んだ部門の人を先に並べる。無効になった人は、すでに担当なら残す
   const assigned = new Set(v.assignees ?? []);
   const assigneeBox = h('div', { class: 'checks' });
+  const assigneeField = h('fieldset', { class: 'field' }, h('legend', {}, '担当者'), assigneeBox);
+  drawVisibility();
   function drawAssignees() {
     const dept = department.value;
     const list = (masters?.staff ?? [])
@@ -459,7 +488,8 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       });
     } else {
       payload.deliveryTime = time;
-      payload.visibility = visibility.value;
+      payload.visibility = visibility;
+      if (visibility === 'self') payload.assignees = [task?.createdBy ?? me.id];
     }
     if (task) Object.assign(payload, { id: task.id, version: task.version });
     return payload;
@@ -789,10 +819,8 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
           h('datalist', { id: 'unit-list' }, ['kg', 'g', '本', '個', '箱', 'L', 'ケース', '袋', '株', 'セット'].map((u) => h('option', { value: u }))),
         )
       : null,
-    h('fieldset', { class: 'field' }, h('legend', {}, '担当者'), assigneeBox),
-    shipping
-      ? null
-      : field('共有範囲', visibility, '「関係者だけ」は、登録した人・担当者・管理者だけに見えます。現場モニターとカレンダーには出ません'),
+    shipping ? null : h('div', { class: 'field' }, h('span', { class: 'field-label' }, '共有範囲'), visibilityChips, visibilityHelp),
+    assigneeField,
     field('備考', fieldNote, '現場向けの補足（箱のサイズ、注意点など）'),
     shipping ? field('受付経路', channel) : null,
     shipping ? field('元資料リンク', sourceLink, 'FAX（PDF）やメールの保存先があれば') : null,

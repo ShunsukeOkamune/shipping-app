@@ -57,6 +57,29 @@ describe('関係者だけのタスク', () => {
     expect(call('admin', 'tasks.delete', { id: t.id, version: 1 }).ok).toBe(true);
   });
 
+  it('自分だけ：登録した本人だけに見え、管理者にも見えない。担当者は本人になる', () => {
+    const t = call('maker', 'tasks.create', { ...work, visibility: 'self', assignees: [id.worker] }).data;
+    expect(t.assignees).toEqual([id.maker]);
+    for (const scope of ['today', 'open']) {
+      expect(seen('maker', scope)).toContain(t.id);
+      for (const w of ['admin', 'worker', 'other', 'lead', 'monitor']) expect(seen(w, scope), `${w} ${scope}`).not.toContain(t.id);
+    }
+    for (const [a, p] of [['tasks.get', { id: t.id }], ['tasks.update', { ...t, title: 'x' }], ['tasks.delete', { id: t.id, version: 1 }]] as const) {
+      expect(call('admin', a, p).error?.code, a).toBe('NOT_FOUND');
+    }
+    expect(eventSpec(t, [], { departmentName: String, shippingMethodName: String, staffName: String, appUrl: '' })).toBeNull();
+    const open = call('maker', 'tasks.update', { ...t, visibility: '' }).data;
+    expect(open.visibility).toBe('');
+    expect(seen('admin', 'open')).toContain(t.id);
+  });
+
+  it('ほかの人が登録したタスクは、管理者でも担当者でも「自分だけ」にできない', () => {
+    const t = call('maker', 'tasks.create', { ...work, assignees: [id.worker] }).data;
+    for (const w of ['admin', 'worker']) expect(call(w, 'tasks.update', { ...t, visibility: 'self' }).error.code).toBe('VALIDATION');
+    expect(call('maker', 'tasks.update', { ...t, visibility: 'self' }).data.assignees).toEqual([id.maker]);
+    expect(seen('worker', 'open')).not.toContain(t.id);
+  });
+
   it('カレンダーに載せない', () => {
     const t = call('maker', 'tasks.create', work).data;
     const ctx = { departmentName: String, shippingMethodName: String, staffName: String, appUrl: '' };

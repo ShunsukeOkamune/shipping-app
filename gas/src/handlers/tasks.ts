@@ -1,6 +1,6 @@
 // タスク（受注・社内注文・業務タスク）の登録・変更・一覧・詳細・工程の変更・並べ替え。
 import type { Deps } from '../core/deps';
-import { AppError, type Task, type TaskItem, type TaskStatus, type TaskType, type Visibility } from '../core/types';
+import { isVisibility, AppError, type Task, type TaskItem, type TaskStatus, type TaskType, type Visibility } from '../core/types';
 import { byOrder } from '../core/due';
 import { isClockTime, isValidTime, timeKind } from '../core/shipping';
 import {
@@ -149,7 +149,7 @@ function items(v: unknown, type: TaskType, draft = false): ItemInput[] {
 /** 共有範囲。送ってこない古い画面からの変更では、今の範囲のままにする（知らないうちに全員に見えないように） */
 function visibility(v: unknown, keep: Visibility): Visibility {
   if (v === undefined) return keep;
-  if (v !== '' && v !== 'private') throw new AppError('VALIDATION', '共有範囲を選んでください');
+  if (!isVisibility(v)) throw new AppError('VALIDATION', '共有範囲を選んでください');
   return v;
 }
 
@@ -218,7 +218,7 @@ function nextTaskId(deps: Deps): string {
 
 /** 以前の状態名で保存された行も、今の状態名で扱う。共有範囲の列がないころの行は「全員」 */
 function norm(t: Task): Task {
-  return { ...t, status: normalizeStatus(t.status), visibility: t.visibility === 'private' ? 'private' : '' };
+  return { ...t, status: normalizeStatus(t.status), visibility: isVisibility(t.visibility) ? t.visibility : '' };
 }
 
 /** 見られないタスクは「見つかりません」にする（あることも知らせない） */
@@ -299,6 +299,7 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   // 仮登録（受注・社内注文だけ）
   const draft = p.draft === true && type !== 'work';
   const f = fields(deps, type, p, [], draft);
+  if (f.visibility === 'self') f.assignees = [ctx.actor.id];
   const list = items(p.items, type, draft);
   const now = deps.now().toISOString();
   const task: Task = {
@@ -337,7 +338,9 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   const draft = task.status === 'draft' && !register;
   const f = fields(deps, task.type, p, task.assignees, draft, task.visibility);
   // 自分に見えなくなる切り替えは止める（ほかの人が登録したタスクを、担当でない人が隠してしまわないように）
-  if (f.visibility === 'private' && task.visibility !== 'private' && !canSee({ ...task, ...f }, ctx.staff)) {
+  if (f.visibility === 'self') f.assignees = [task.createdBy];
+  if (f.visibility !== task.visibility && !canSee({ ...task, ...f }, ctx.staff)) {
+    if (f.visibility === 'self') throw new AppError('VALIDATION', '「自分だけ」にできるのは、自分が登録したタスクだけです');
     throw new AppError('VALIDATION', 'ほかの人が登録したタスクです。「関係者だけ」にするには、自分も担当者に入れてください');
   }
   const list = items(p.items, task.type, draft);
