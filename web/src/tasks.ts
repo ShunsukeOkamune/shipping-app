@@ -482,9 +482,11 @@ export function doneStamp(id: string): HTMLElement {
  * 画面に出した場所（欄の名前）を覚えておき、押したカードはその場所に出し続ける。
  * 覚えるのはアプリを開いている間だけ（sessionStorage）。詳細を見て戻っても、自動更新でも動かない。
  * アプリを開き直すと、終わったものは本来の欄にまとまる。
+ * 「終わったもの」の欄（closed）と、一覧に出さない印（hide）にはとどめない。元に戻したカードは、すぐ本来の欄に戻す。
  */
 export function stickyPlaces(name: string) {
   const key = `${NS}sticky.${name}`;
+  const canKeep = (place: string) => place !== 'closed' && place !== 'hide';
   const shown = new Map<string, string>();
   let kept: Record<string, string> = {};
   try {
@@ -492,6 +494,8 @@ export function stickyPlaces(name: string) {
   } catch {
     kept = {};
   }
+  // 前の版で「終わったもの」の欄にとどめた記録が残っていれば捨てる
+  kept = Object.fromEntries(Object.entries(kept).filter(([, p]) => canKeep(p)));
   return {
     /** 出す場所。押したことのあるカードは、押す前の場所 */
     place(id: string, computed: string): string {
@@ -506,7 +510,7 @@ export function stickyPlaces(name: string) {
     /** 押されたカードの今の場所を覚える */
     keep(id: string) {
       const p = shown.get(id);
-      if (p === undefined || kept[id] !== undefined) return;
+      if (p === undefined || !canKeep(p) || kept[id] !== undefined) return;
       kept[id] = p;
       try {
         sessionStorage.setItem(key, JSON.stringify(kept));
