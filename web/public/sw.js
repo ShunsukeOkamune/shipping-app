@@ -63,7 +63,8 @@ self.addEventListener('push', (event) => {
       self.registration.showNotification(d.title || 'タスク管理', {
         body: d.body || '新しいお知らせがあります',
         icon: './icons/icon-192.png',
-        tag: d.id || undefined,
+        // 同じタスクの状態の通知は、新しいもので置き換える（たまらないように）。置き換えでも音や振動で知らせる
+        ...(d.tag ? { tag: d.tag, renotify: true } : {}),
         data: { hash: d.taskId ? `#/task/${encodeURIComponent(d.taskId)}` : '#/notices' },
       }),
       tellScreens({ type: 'notice' }),

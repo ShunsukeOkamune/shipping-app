@@ -75,7 +75,7 @@ export function sendPush(db: Db, notices: Notice[]): { sent: number; failed: num
         message: {
           fid: token,
           // 表示は端末側（web/public/sw.js）で行う
-          data: { id: n.id, taskId: n.taskId, title: n.title, body: n.body },
+          data: { id: n.id, taskId: n.taskId, title: n.title, body: n.body, tag: n.kind === 'status' ? `status-${n.taskId}` : n.id },
           webpush: { headers: { Urgency: 'high', TTL: '86400' } },
         },
       }),

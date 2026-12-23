@@ -73,24 +73,32 @@ describe('だれに知らせるか', () => {
     expect(sent()).toEqual({});
   });
 
-  it('出荷済み：その部門の主担当と登録者。受注の「完了」では知らせない。モニターで押しても届く', () => {
+  it('状態：進めても戻しても、担当者・その部門の主担当・登録者に知らせる。操作した人には知らせない', () => {
     const t = ok('maker', 'tasks.create', order({ assignees: [id.worker] }));
     sent();
-    ok('worker', 'tasks.transition', { id: t.id, action: 'set', to: 'done', from: 'todo' });
-    expect(sent()).toEqual({});
-    ok('monitor', 'tasks.transition', { id: t.id, action: 'set', to: 'shipped', from: 'done' });
-    expect(sent()).toEqual({ lead: 'finished', maker: 'finished' });
-    // 押し間違いを戻したら、まだ見ていないお知らせは消える
-    ok('monitor', 'tasks.transition', { id: t.id, action: 'set', to: 'done', from: 'shipped' });
-    expect(sent()).toEqual({});
+    const move = (who: string, from: string, to: string) => {
+      ok(who, 'tasks.transition', { id: t.id, action: 'set', to, from });
+      const title = env.deps.outbox![0].title.split('：')[0];
+      return [title, Object.keys(sent()).sort()];
+    };
+    expect(move('worker', 'todo', 'doing')).toEqual(['作業中', ['lead', 'maker']]);
+    expect(move('worker', 'doing', 'done')).toEqual(['完了', ['lead', 'maker']]);
+    expect(move('monitor', 'done', 'shipped')).toEqual(['出荷済み', ['lead', 'maker', 'worker']]);
+    expect(move('lead', 'shipped', 'doing')).toEqual(['作業中に戻りました', ['maker', 'worker']]);
+    // まだ見ていない状態のお知らせは、最新の1件だけ残る
+    expect(ok('maker', 'notices.list').notices.map((x: any) => x.title)).toEqual(['作業中に戻りました：山田商店 ミカン 5kg×10']);
     expect(ok('lead', 'notices.list').notices).toEqual([]);
+    expect(ok('worker', 'notices.list').notices.map((x: any) => x.kind).sort()).toEqual(['assigned', 'status']);
   });
 
-  it('キャンセル：担当者と主担当', () => {
+  it('キャンセルと、その取り消しも知らせる', () => {
     const t = ok('maker', 'tasks.create', order({ assignees: [id.worker] }));
     sent();
     ok('maker', 'tasks.transition', { id: t.id, action: 'cancel', from: 'todo' });
-    expect(sent()).toEqual({ worker: 'cancelled', lead: 'cancelled' });
+    expect(env.deps.outbox![0].title).toMatch(/^キャンセル：/);
+    expect(sent()).toEqual({ worker: 'status', lead: 'status' });
+    ok('maker', 'tasks.transition', { id: t.id, action: 'back', from: 'cancelled' });
+    expect(env.deps.outbox![0].title).toMatch(/^未着手に戻りました：/);
   });
 
   it('関係者だけ・自分だけのタスクのことは、見られない人に知らせない', () => {
@@ -99,7 +107,8 @@ describe('だれに知らせるか', () => {
       const t = ok('maker', 'tasks.create', { ...base, visibility, assignees });
       sent();
       ok('maker', 'tasks.transition', { id: t.id, action: 'set', to: 'done', from: 'todo' });
-      expect(sent()).toEqual({});
+      // 「関係者だけ」は担当者にだけ届き、主担当には届かない
+      expect(sent()).toEqual(visibility === 'private' ? { worker: 'status' } : {});
     }
   });
 

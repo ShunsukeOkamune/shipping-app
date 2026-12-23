@@ -3,7 +3,6 @@ import type { Deps } from '../core/deps';
 import { planNotices, type Notice, type TaskChange } from '../core/notify';
 import { canSee } from '../core/permissions';
 import { AppError, type Staff, type Task } from '../core/types';
-import { isCompleted } from '../core/workflow';
 import type { AuthContext } from './auth';
 
 /** お知らせを残す日数 */
@@ -18,10 +17,9 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function notifyTask(deps: Deps, change: TaskChange): void {
   try {
     const { before, after } = change;
-    // 押し間違いなどで元に戻したら、まだ見ていない「出荷済み」「キャンセル」のお知らせは消す
-    if (before) {
-      const undone = isCompleted(before) && !isCompleted(after) ? 'finished' : before.status === 'cancelled' && after.status !== 'cancelled' ? 'cancelled' : '';
-      if (undone) deps.db.notices.remove((n) => n.taskId === after.id && n.kind === undone && !n.readAt);
+    // 同じタスクの状態のお知らせは、まだ見ていない分は最新の1件だけにする（続けて押したときや、押し間違いを戻したとき）
+    if (before && before.status !== after.status) {
+      deps.db.notices.remove((n) => n.taskId === after.id && n.kind === 'status' && !n.readAt);
     }
     const drafts = planNotices(change, deps.db.staff.all());
     if (!drafts.length) return;

@@ -1,17 +1,16 @@
 // だれに何を知らせるかを決める（docs/handoff.md 10章）。GASに依存しない。
 // - 担当者に割り当てられた → 割り当てられた人
 // - 出荷予定日・内容が変わった → 担当者
-// - 出荷済み・（業務タスクの）完了 → その部門の主担当と登録者
-// - キャンセル → 担当者とその部門の主担当
+// - 状態が変わった（作業中・完了・出荷済み・戻し・キャンセル） → 担当者・その部門の主担当・登録者
 // 自分の操作は自分に知らせない。見られないタスク（共有範囲）のことも知らせない。
 import { itemShortText } from './calendar';
 import type { PushConfig } from './deps';
 import { canSee, hasRole } from './permissions';
 import { md } from './shipping';
 import type { Staff, Task, TaskItem } from './types';
-import { isCompleted } from './workflow';
+import { FLOWS, STATUS_LABELS } from './workflow';
 
-export type NoticeKind = 'assigned' | 'changed' | 'finished' | 'cancelled';
+export type NoticeKind = 'assigned' | 'changed' | 'status';
 
 /** お知らせ1件（1人分）。Notices シートの1行 */
 export interface Notice {
@@ -98,12 +97,12 @@ export function planNotices(c: TaskChange, staff: Staff[]): NoticeDraft[] {
   // その部門の主担当。管理者も、その部門に入っていれば主担当として扱う
   const leads = () => staff.filter((s) => hasRole(s.role, 'lead') && s.departments.includes(after.department)).map((s) => s.id);
 
-  if (before && before.status !== after.status) {
-    if (after.status === 'cancelled') {
-      add([...after.assignees, ...leads()], 'cancelled', `キャンセル：${name}`, `予定日 ${dateText(after.shipDate)}`);
-    } else if (isCompleted(after) && !isCompleted(before)) {
-      add([...leads(), after.createdBy], 'finished', `${after.type === 'work' ? '完了' : '出荷済み'}：${name}`, `予定日 ${dateText(after.shipDate)}`);
-    }
+  // 仮登録からの本登録は、状態の変化としては知らせない
+  if (before && before.status !== after.status && before.status !== 'draft') {
+    const label = STATUS_LABELS[after.status];
+    const flow = FLOWS[after.type];
+    const back = after.status !== 'cancelled' && (before.status === 'cancelled' || flow.indexOf(after.status) < flow.indexOf(before.status));
+    add([...after.assignees, ...leads(), after.createdBy], 'status', `${back ? `${label}に戻りました` : label}：${name}`, `予定日 ${dateText(after.shipDate)}`);
   }
   const old = before?.assignees ?? [];
   add(
