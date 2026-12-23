@@ -1,5 +1,7 @@
 # 画面（web/）を GitHub Pages に自動で公開する。
-# main ブランチに web/ の変更が入ると動く。手動でも実行できる（Actions タブ → Run workflow）。
+# 開発用の画面は main ブランチ、本番用の画面は prod ブランチから作る（開発用だけ先に試せるようにするため）。
+# main に web/ の変更が入ると動く。本番用を更新するときは、prod を進めて push してから、
+# 手動で実行する（Actions タブ → Run workflow。ブランチは main のまま）。
 # GAS の URL はリポジトリの Settings → Secrets and variables → Actions → Variables の
 # API_URL（本番用の /exec の URL）に入れておく。
 name: 画面をGitHub Pagesに公開
@@ -26,6 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/checkout@v7
+        with:
+          ref: prod
+          path: prod-src
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -40,7 +48,11 @@ jobs:
             exit 1
           fi
       - name: 画面のビルド（本番用。/shipping-app/）
-        run: npm run build -w web
+        working-directory: prod-src
+        run: |
+          npm ci
+          npm test
+          npm run build -w web
         env:
           VITE_API_URL: ${{ vars.API_URL }}
       # 開発用の画面を /shipping-app/dev/ に置く（変数 API_URL_DEV に開発用の /exec の URL があるときだけ）。
@@ -51,13 +63,13 @@ jobs:
           npm run build -w web -- --outDir dist-dev
           sed -i 's/"name": "タスク管理"/"name": "タスク管理（開発用）"/; s/"short_name": "タスク管理"/"short_name": "タスク管理 開発"/' web/dist-dev/manifest.webmanifest
           sed -i 's/"name": "出荷モニター"/"name": "出荷モニター（開発用）"/; s/"short_name": "出荷モニター"/"short_name": "出荷モニター 開発"/' web/dist-dev/manifest-monitor.webmanifest
-          mv web/dist-dev web/dist/dev
+          mv web/dist-dev prod-src/web/dist/dev
         env:
           VITE_API_URL: ${{ vars.API_URL_DEV }}
           VITE_APP_ENV: dev
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: web/dist
+          path: prod-src/web/dist
 
   deploy:
     needs: build
