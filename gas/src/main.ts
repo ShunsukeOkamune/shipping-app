@@ -7,6 +7,7 @@ import {
   createFirstAdmin,
   initProperties,
   installTriggers,
+  resetAdminPin,
   resyncCalendar,
   setup,
   setupCalendar,
@@ -20,6 +21,7 @@ export const GLOBALS = [
   'setup',
   'initProperties',
   'createFirstAdmin',
+  'resetAdminPin',
   'backupSpreadsheet',
   'installTriggers',
   'setupCalendar',
@@ -60,4 +62,4 @@ export function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Cont
   return json(res);
 }
 
-export { setup, initProperties, createFirstAdmin, backupSpreadsheet, installTriggers, setupCalendar, resyncCalendar, checkPush };
+export { setup, initProperties, createFirstAdmin, resetAdminPin, backupSpreadsheet, installTriggers, setupCalendar, resyncCalendar, checkPush };

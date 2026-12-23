@@ -1,5 +1,5 @@
 // 初期設定用の関数。GASのエディタから手で実行する（docs/setup.md 参照）。
-import { createStaff } from '../handlers/admin';
+import { createStaff, recoverAdminPin } from '../handlers/admin';
 import { mergeDuplicateMethods } from '../handlers/devices';
 import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS, OLD_SHIPPING_METHOD_NAMES, SHEETS, type SheetDef } from '../schema';
 import { calendarIds, removeLeftovers, syncAllTasks } from './calendar';
@@ -97,6 +97,23 @@ export function createFirstAdmin(): void {
   });
   props().deleteProperty('FIRST_ADMIN_NAME');
   console.log(`管理者「${r.staff.name}」を作成しました。PIN: ${r.pin}（このPINでログインし、メモしたらこのログは閉じてください）`);
+}
+
+/**
+ * 管理者がPINを忘れてログインできないとき、PINを作り直す。ほかの管理者がいるなら、アプリの管理画面から再発行するほうが早い。
+ * 管理者が2人以上いるときは、スクリプトプロパティ RESET_PIN_NAME に名前を入れてから実行する。
+ */
+export function resetAdminPin(): void {
+  const p = props();
+  const deps = { db: createDb(openSpreadsheet()), crypto: gasCrypto, now: () => new Date(), pepper: requireProp(PROP.PIN_PEPPER) };
+  const { names, result } = recoverAdminPin(deps, (p.getProperty('RESET_PIN_NAME') ?? '').trim());
+  console.log(`接続先：${p.getProperty(PROP.ENV) === 'prod' ? '本番用' : '開発用'}`);
+  if (!result) {
+    console.log(`PINは変えていません。スクリプトプロパティ RESET_PIN_NAME に、次のどれか1つをそのまま入れてから実行してください：${names.join('、')}`);
+    return;
+  }
+  p.deleteProperty('RESET_PIN_NAME');
+  console.log(`管理者「${result.staff.name}」の新しいPIN: ${result.pin}（メモしたらこのログは閉じてください。前のPINとログインは使えなくなりました）`);
 }
 
 /** スプレッドシートの複製をバックアップ用フォルダに保存する（週1回のトリガーで実行） */

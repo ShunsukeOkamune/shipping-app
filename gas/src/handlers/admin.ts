@@ -7,10 +7,10 @@ import { revokeSessions, type AuthContext } from './auth';
 import { revokePush } from './notices';
 import { toPublic } from './staffView';
 
-function audit(deps: Deps, ctx: AuthContext, action: string, before: unknown, after: unknown) {
+function audit(deps: Deps, ctx: AuthContext | null, action: string, before: unknown, after: unknown) {
   deps.db.auditLog.insert({
     at: deps.now().toISOString(),
-    who: ctx.actor.id,
+    who: ctx ? ctx.actor.id : 'editor', // editor＝GASのエディタから実行
     action,
     taskId: '',
     before: before === undefined ? '' : JSON.stringify(before),
@@ -146,7 +146,7 @@ export function setStaffActive(deps: Deps, ctx: AuthContext, payload: unknown) {
 }
 
 /** PINを再発行する。ロックも解除し、その人のログインは切れる */
-export function resetPin(deps: Deps, ctx: AuthContext, payload: unknown) {
+export function resetPin(deps: Deps, ctx: AuthContext | null, payload: unknown) {
   const p = (payload ?? {}) as Record<string, unknown>;
   const s = getStaff(deps, p.id);
   const pin = generatePin(deps.crypto);
@@ -160,10 +160,21 @@ export function resetPin(deps: Deps, ctx: AuthContext, payload: unknown) {
     version: s.version + 1,
   };
   deps.db.staff.update(s.id, patch);
-  if (s.id !== ctx.staff.id) {
+  if (s.id !== ctx?.staff.id) {
     revokeSessions(deps, s.id);
     revokePush(deps, s.id);
   }
   audit(deps, ctx, 'admin.staff.resetPin', undefined, { id: s.id });
   return { staff: { ...toPublic({ ...s, ...patch }, deps.now()), version: patch.version }, pin };
+}
+
+/**
+ * 管理者がPINを忘れてログインできないとき用（GASのエディタから実行する）。
+ * 有効な管理者が1人ならその人、何人もいれば name で選ぶ。決められなければ names だけ返す。
+ */
+export function recoverAdminPin(deps: Deps, name: string): { names: string[]; result?: ReturnType<typeof resetPin> } {
+  const admins = deps.db.staff.all().filter((s) => s.active && s.role === 'admin');
+  const names = admins.map((s) => s.name);
+  const hit = name ? admins.filter((s) => s.name === name) : admins;
+  return hit.length === 1 ? { names, result: resetPin(deps, null, { id: hit[0].id }) } : { names };
 }
