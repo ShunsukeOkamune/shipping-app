@@ -2,7 +2,7 @@
 import { NS } from './ns';
 import { itemShortText } from '../../gas/src/core/calendar';
 import { circled, deliveryParts, deliveryText, md } from '../../gas/src/core/shipping';
-import type { TaskItem, TaskStatus, TaskType, Visibility } from '../../gas/src/core/types';
+import { COMMON_DEPARTMENT, type TaskItem, type TaskStatus, type TaskType, type Visibility } from '../../gas/src/core/types';
 import { byOrder, isDueSoon } from '../../gas/src/core/due';
 import {
   canCancel,
@@ -148,11 +148,11 @@ export function setMineOnly(v: boolean): void {
   localStorage.setItem(MINE_KEY, v ? '1' : '0');
 }
 
-/** 自分の部門だけにするときの絞り込み（兼務の人は複数部門） */
+/** 自分の部門だけにするときの絞り込み（兼務の人は複数部門）。「共通」は全員に見せる */
 export function filterMine(tasks: TaskView[]): TaskView[] {
   if (!mineOnly()) return tasks;
   const mine = state.me?.departments ?? [];
-  return tasks.filter((t) => mine.includes(t.department));
+  return tasks.filter((t) => t.department === COMMON_DEPARTMENT || mine.includes(t.department));
 }
 
 export function mineToggle(onChange: () => void): HTMLElement {

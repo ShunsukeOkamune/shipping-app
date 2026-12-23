@@ -194,7 +194,7 @@ describe('候補とエラー処理', () => {
   it('候補には部門・有効な担当者・出荷方法が入る', () => {
     const t = login(adminId, adminPin).data.token;
     const r = call('masters.get', undefined, t);
-    expect(r.data.departments.map((d: any) => d.name)).toEqual(['果樹', '山林', '緑化']);
+    expect(r.data.departments.map((d: any) => d.name)).toEqual(['果樹', '山林', '緑化', '共通']);
     expect(r.data.shippingMethods.map((d: any) => d.name)).toEqual(['ヤマト', '佐川', '引取', '配達', 'ヤマト産直', '佐川産直']);
     expect(r.data.staff).toHaveLength(1);
   });

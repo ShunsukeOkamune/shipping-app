@@ -1,4 +1,5 @@
 // 初期設定用の関数。GASのエディタから手で実行する（docs/setup.md 参照）。
+import type { Db } from '../core/deps';
 import { createStaff, recoverAdminPin } from '../handlers/admin';
 import { mergeDuplicateMethods } from '../handlers/devices';
 import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS, OLD_SHIPPING_METHOD_NAMES, SHEETS, type SheetDef } from '../schema';
@@ -51,6 +52,15 @@ function ensureSheet(ss: GoogleAppsScript.Spreadsheet.Spreadsheet, def: SheetDef
   });
 }
 
+/** まだない部門を足す（今ある部門の名前や色は変えない） */
+function addDepartments(db: Db): void {
+  for (const d of INITIAL_DEPARTMENTS) {
+    if (db.departments.find((x) => x.id === d.id)) continue;
+    db.departments.insert(d);
+    console.log(`部門「${d.name}」を追加しました`);
+  }
+}
+
 /** シートを作り、部門と出荷方法の初期値を入れる。何度実行しても同じ結果になる */
 export function setup(): void {
   const ss = openSpreadsheet();
@@ -59,9 +69,7 @@ export function setup(): void {
   if (sheet1 && sheet1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sheet1);
 
   const db = createDb(ss);
-  for (const d of INITIAL_DEPARTMENTS) {
-    if (!db.departments.find((x) => x.id === d.id)) db.departments.insert(d);
-  }
+  addDepartments(db);
   for (const m of INITIAL_SHIPPING_METHODS) {
     const cur = db.shippingMethods.find((x) => x.id === m.id);
     if (!cur) db.shippingMethods.insert(m);
@@ -133,12 +141,13 @@ const DEFAULT_APP_URL = 'https://shunsukeokamune.github.io/shipping-app/';
 
 /** 部門カレンダーの色（作った人の画面での色。見る人はそれぞれ自分で変えられる） */
 function deptColor(id: string): string | null {
-  const c = { kaju: CalendarApp.Color.ORANGE, sanrin: CalendarApp.Color.GREEN, ryokka: CalendarApp.Color.SEA_BLUE }[id];
+  const c = { kaju: CalendarApp.Color.ORANGE, sanrin: CalendarApp.Color.GREEN, ryokka: CalendarApp.Color.SEA_BLUE, common: CalendarApp.Color.BROWN }[id];
   return c ? (c as unknown as string) : null;
 }
 
 /**
- * 部門ごとの共有カレンダー（例：「果樹 出荷予定」）を用意し、今あるタスクを載せる。何度実行しても同じ結果になる。
+ * 部門ごとの共有カレンダー（例：「果樹 タスク管理」）を用意し、今あるタスクを載せる。何度実行しても同じ結果になる。
+ * - まだない部門（INITIAL_DEPARTMENTS）をシートに足す
  * - CALENDAR_IDS にない部門のカレンダーを作って登録する（部門を増やしたら実行し直す）
  * - 部門に分ける前の1つのカレンダー（CALENDAR_ID）の予定は、部門のカレンダーに移す（古いカレンダーは手で消す）
  * - 初回はカレンダーの権限の承認画面が出る
@@ -149,12 +158,13 @@ export function setupCalendar(): void {
   const ids = calendarIds();
   const dev = p.getProperty(PROP.ENV) !== 'prod';
   const db = createDb(openSpreadsheet());
+  addDepartments(db);
   for (const d of db.departments.all()) {
     if (ids[d.id] && CalendarApp.getCalendarById(ids[d.id])) continue;
-    const name = `${d.name} 出荷予定${dev ? '（開発用）' : ''}`;
+    const name = `${d.name} タスク管理${dev ? '（開発用）' : ''}`;
     const cal = CalendarApp.createCalendar(name, {
       timeZone: 'Asia/Tokyo',
-      summary: `${d.name}部門の出荷・作業の予定。出荷タスク管理アプリが自動で書き込みます（手で直しても、アプリで変更すると上書きされます）。`,
+      summary: `${d.name}部門の出荷・作業の予定。タスク管理アプリが自動で書き込みます（手で直しても、アプリで変更すると上書きされます）。`,
     });
     // 色の指定は失敗しても続ける
     try {

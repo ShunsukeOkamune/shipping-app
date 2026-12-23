@@ -8,7 +8,7 @@
 // - 「登録する」を押したら通信を待たずに次の画面へ進み、保存は裏で行う。失敗したら入力内容を残して入力画面に戻す
 import { NS } from '../ns';
 import { autoDeliveryDate, TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
-import type { Visibility } from '../../../gas/src/core/types';
+import { COMMON_DEPARTMENT, type Visibility } from '../../../gas/src/core/types';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { getCached } from '../cache';
@@ -341,15 +341,17 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   drawVisibility();
   function drawAssignees() {
     const dept = department.value;
+    // 「共通」はどの部門の人も同じ扱い（並べ替えや薄い表示をしない）
+    const inDept = (s: { departments: string[] }) => dept === COMMON_DEPARTMENT || s.departments.includes(dept);
     const list = (masters?.staff ?? [])
       .filter((s) => s.active || assigned.has(s.id))
-      .sort((a, b) => Number(b.departments.includes(dept)) - Number(a.departments.includes(dept)));
+      .sort((a, b) => Number(inDept(b)) - Number(inDept(a)));
     mount(
       assigneeBox,
       ...list.map((s) => {
         const cb = h('input', { type: 'checkbox', value: s.id, checked: assigned.has(s.id) }) as HTMLInputElement;
         cb.addEventListener('change', () => (cb.checked ? assigned.add(s.id) : assigned.delete(s.id)));
-        return h('label', { class: `check${s.departments.includes(dept) ? '' : ' other-dept'}` }, cb, s.name);
+        return h('label', { class: `check${inDept(s) ? '' : ' other-dept'}` }, cb, s.name);
       }),
     );
   }

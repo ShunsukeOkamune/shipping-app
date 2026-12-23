@@ -1,6 +1,8 @@
 // スプレッドシートの各シートの列定義。1行目が見出し（列名）になる。
 // 列の型: s=文字列 n=数値 b=真偽 a=複数（カンマ区切りで保存）
 
+import { COMMON_DEPARTMENT } from './core/types';
+
 export type ColType = 's' | 'n' | 'b' | 'a';
 
 export interface SheetDef {
@@ -136,6 +138,7 @@ export const INITIAL_DEPARTMENTS = [
   { id: 'kaju', name: '果樹', color: '#e8890c', sort: 1 },
   { id: 'sanrin', name: '山林', color: '#2e7d32', sort: 2 },
   { id: 'ryokka', name: '緑化', color: '#1565c0', sort: 3 },
+  { id: COMMON_DEPARTMENT, name: '共通', color: '#6d4c41', sort: 4 },
 ];
 
 /** 出荷方法の初期値。時間指定の選択肢は core/shipping.ts で id ごとに決める */

@@ -2,6 +2,9 @@
 
 export type Role = 'admin' | 'lead' | 'staff';
 
+/** 「共通」の部門。会社全体のタスク用で、「自分の部門だけ」にしていても全員に見える（2026-12-23） */
+export const COMMON_DEPARTMENT = 'common';
+
 export const ROLE_LABELS: Record<Role, string> = {
   admin: '管理者',
   lead: '主担当',

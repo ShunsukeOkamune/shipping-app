@@ -39,6 +39,7 @@ describe('出荷方法の初期値（部門ごと）', () => {
       ['kaju', 'yamato'],
       ['sanrin', 'sagawa'],
       ['ryokka', ''],
+      ['common', ''],
     ]);
   });
 
