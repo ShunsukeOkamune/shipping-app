@@ -4,28 +4,28 @@
 <meta charset="UTF-8">
 <title>タスク管理アプリ 使いはじめの案内</title>
 <style>
-@page{size:A4 portrait;margin:11mm 12mm}
+@page{size:A4 portrait;margin:8mm 12mm}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{font-family:"BIZ UDPGothic","Yu Gothic UI","Yu Gothic",Meiryo,sans-serif;color:#14110f;font-size:10pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.page{width:186mm;height:274mm;display:flex;flex-direction:column;gap:1.8mm;overflow:hidden}
-header{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1.2mm solid #1f7a3a;padding-bottom:2mm}
+body{font-family:"BIZ UDPGothic","Yu Gothic UI","Yu Gothic",Meiryo,sans-serif;color:#14110f;font-size:10pt;line-height:1.38;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:186mm;height:280mm;display:flex;flex-direction:column;gap:2.6mm;overflow:hidden}
+header{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1.2mm solid #1f7a3a;padding-bottom:1.2mm}
 h1{font-size:20pt;margin:0;line-height:1.15}
 .org{font-size:10pt;color:#555;text-align:right}
-h2{font-size:12pt;margin:0 0 1mm;display:flex;align-items:center;gap:2mm}
-.no{display:inline-flex;width:7mm;height:7mm;border-radius:50%;background:#1f7a3a;color:#fff;align-items:center;justify-content:center;font-size:11pt;flex:none}
-.box{border:0.35mm solid #c9cdd4;border-radius:3mm;padding:2.2mm 3.5mm}
+h2{font-size:12pt;margin:0 0 0.6mm;display:flex;align-items:center;gap:2mm}
+.no{display:inline-flex;width:6mm;height:6mm;border-radius:50%;background:#1f7a3a;color:#fff;align-items:center;justify-content:center;font-size:11pt;flex:none}
+.box{border:0.35mm solid #c9cdd4;border-radius:3mm;padding:1.5mm 3.5mm}
 .top{display:flex;gap:5mm;align-items:center}
-.qr{width:44mm;flex:none;text-align:center}
-.qr svg{width:36mm;height:36mm;display:block;margin:0 auto}
-.url{font-size:8pt;margin-top:1mm}
+.qr{width:52mm;flex:none;text-align:center}
+.qr svg{width:38mm;height:38mm;display:block;margin:0 auto}
+.url{font-size:7.5pt;margin-top:0.5mm;line-height:1.2}
 .top .txt{flex:1}
 .top p{margin:0 0 1.5mm}
 .big{font-size:12pt;font-weight:bold}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
 .two h3{font-size:11pt;margin:0 0 1mm;padding:0.6mm 2.5mm;border-radius:1.5mm;background:#eef0f3;display:inline-block}
 ol{margin:0;padding-left:5mm}
-li{margin:0.6mm 0}
+li{margin:0.2mm 0}
 .note{font-size:9pt;color:#444}
 .warn{background:#fff3df;border-radius:2mm;padding:1.6mm 3mm;font-size:9.5pt}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:2mm;margin:1mm 0 2mm}
@@ -34,15 +34,17 @@ li{margin:0.6mm 0}
 .tips{display:grid;grid-template-columns:1fr 1fr;gap:0.8mm 4mm;font-size:9pt}
 .tips div b{color:#1f7a3a}
 .flow{display:flex;align-items:center;justify-content:space-between;gap:1.5mm;font-size:9pt;text-align:center}
-.flow .n{border:0.35mm solid #c9cdd4;border-radius:2mm;padding:1.5mm 1.5mm;flex:1;line-height:1.35}
+.flow .n{border:0.35mm solid #c9cdd4;border-radius:2mm;padding:0.7mm 1.5mm;flex:1;line-height:1.35}
 .flow .n{white-space:nowrap}
 .flow .n b{display:block;font-size:10pt}
 .flow .ar{color:#1f7a3a;font-weight:bold;font-size:12pt;flex:none}
 .flow .hub{background:#e7f6ec;border-color:#1f7a3a;flex:1.4}
 table{border-collapse:collapse;width:100%;font-size:9pt}
-td{border-top:0.3mm solid #dde0e5;padding:0.7mm 1.5mm;vertical-align:top}
+td{border-top:0.3mm solid #dde0e5;padding:0.45mm 1.5mm;vertical-align:top}
 td:first-child{width:40%;font-weight:bold}
 footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:space-between}
+.states{font-size:9pt;margin:0 0 1.2mm}
+.states span{border:0.35mm solid #1f7a3a;border-radius:1.5mm;padding:0.2mm 1.5mm;margin:0 0.8mm;background:#e7f6ec}
 </style>
 </head>
 <body>
@@ -93,25 +95,32 @@ footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:s
   </div>
 
   <div class="box">
-    <h2><span class="no">4</span>使い方</h2>
+    <h2><span class="no">4</span>通知を受け取る（最初の1回だけ）</h2>
+    <p style="margin:0">右上の<b>🔔</b> →<b>「通知を受け取る」</b>→<b>「許可」</b>の順に押します。「試しに送る」で届けば完了です。</p>
+    <p class="note" style="margin:0.5mm 0 0">担当になったときや、予定・状態が変わったときに届きます。iPhoneは<b>ホーム画面のアイコンから</b>開いて設定します。</p>
+  </div>
+
+  <div class="box">
+    <h2><span class="no">5</span>使い方</h2>
     <div class="tabs">
       <div class="tab"><b>☀ 本日</b>今日やる出荷・作業</div>
       <div class="tab"><b>☰ 一覧</b>先の予定・絞り込み</div>
       <div class="tab"><b>＋ 登録</b>注文や作業を入れる</div>
       <div class="tab"><b>⏱ 履歴</b>終わったもの</div>
     </div>
+    <div class="states"><b>状態のボタン：</b><span>未着手</span>→<span>作業中</span>→<span><b>作業完了</b>（梱包・準備ができた）</span>→<span><b>処理済</b>（出荷と事務処理も終わった）</span></div>
     <div class="tips">
-      <div><b>状態を進める：</b>カードの「作業中」「作業完了」「処理済」などのボタンを押す。</div>
       <div><b>押し間違えたら：</b>5秒間出る「元に戻す」を押す。</div>
-      <div><b>最新にする：</b>いちばん上で下に引っ張って離す（30秒ごとに自動でも更新）。</div>
-      <div><b>順番を変える：</b>カードを長押しして動かす（全員同じ順。時刻のあるものは早い順に自動で上）。</div>
-      <div><b>詳しく見る・直す：</b>カードを押すと詳細。「内容を変更」で直せます。</div>
-      <div><b>日付が未定の注文：</b>「仮登録」で入れておき、決まったら本登録。</div>
+      <div><b>最新にする：</b>画面の上で下に引っ張って離す（自動でも更新）。</div>
+      <div><b>順番を変える：</b>カードを長押しして動かす（全員同じ順）。</div>
+      <div><b>詳しく見る・直す：</b>カードを押し、「内容を変更」で直す。</div>
+      <div><b>お知らせを見る：</b>右上の🔔。赤い数字は、まだ見ていない件数。</div>
+      <div><b>日付が未定の注文：</b>「仮登録」で入れておき、後で本登録。</div>
     </div>
   </div>
 
   <div class="box">
-    <h2><span class="no">5</span>入れた内容はどこに届く？</h2>
+    <h2><span class="no">6</span>入れた内容はどこに届く？</h2>
     <div class="flow">
       <div class="n"><b>スマホ・PC</b>登録・状態の変更</div>
       <div class="ar">→</div>
@@ -121,20 +130,21 @@ footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:s
       <div class="n"><b>現場モニター</b>作業場の画面</div>
       <div class="n"><b>カレンダー</b>部門ごとの予定</div>
     </div>
-    <p class="note" style="margin:1mm 0 0">記録は会社で1つだけなので、全員に同じ内容が見えます。誰がいつ何をしたかも残り、スマホをなくしても記録は消えません。</p>
+    <p class="note" style="margin:1mm 0 0">全員に同じ内容が見えます（「関係者だけ」「自分だけ」を除く）。スマホをなくしても記録は消えません。</p>
   </div>
 
   <div class="box">
-    <h2><span class="no">6</span>困ったとき</h2>
+    <h2><span class="no">7</span>困ったとき</h2>
     <table>
       <tr><td>PINを忘れた・名前が出ない</td><td>管理者に伝えてください。新しいPINを発行します。</td></tr>
       <tr><td>画面に黄色の「開発用」の印がある</td><td>試験用の画面です。このQRコードから開き直してください。</td></tr>
       <tr><td>押しても変わらない・エラーが出る</td><td>電波を確かめて、下に引っ張って更新。直らなければ管理者へ。</td></tr>
-      <tr><td>スマホを替えた・なくした</td><td>管理者に伝えてください。新しいスマホでは1〜3をやり直します。</td></tr>
+      <tr><td>通知が届かない</td><td>スマホの設定で「タスク管理」の通知を許可し、4をもう一度。</td></tr>
+      <tr><td>スマホを替えた・なくした</td><td>管理者に伝えてください。新しいスマホでは1〜4をやり直します。</td></tr>
     </table>
   </div>
 
-  <footer><span>問い合わせ：管理者（岡宗）</span><span>2026年12月版</span></footer>
+  <footer><span>問い合わせ：管理者（岡宗）</span><span>2026年12月23日改訂</span></footer>
 </div>
 </body>
 </html>
