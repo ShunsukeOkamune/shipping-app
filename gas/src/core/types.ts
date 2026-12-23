@@ -52,7 +52,7 @@ export type TaskType = 'order' | 'own' | 'work';
 
 /**
  * 状態。シートには英字で持ち、画面で日本語にする。
- * todo=未着手 doing=作業中 done=完了 shipped=出荷済み（出荷のみ） cancelled=キャンセル
+ * todo=未着手 doing=作業中 done=作業完了 shipped=処理済（出荷のみ） cancelled=キャンセル
  * draft=仮登録（出荷予定日などが決まっていない注文。本登録すると未着手になる）
  */
 export type TaskStatus = 'todo' | 'doing' | 'done' | 'shipped' | 'cancelled' | 'draft';

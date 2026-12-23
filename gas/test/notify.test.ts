@@ -82,8 +82,8 @@ describe('だれに知らせるか', () => {
       return [title, Object.keys(sent()).sort()];
     };
     expect(move('worker', 'todo', 'doing')).toEqual(['作業中', ['lead', 'maker']]);
-    expect(move('worker', 'doing', 'done')).toEqual(['完了', ['lead', 'maker']]);
-    expect(move('monitor', 'done', 'shipped')).toEqual(['出荷済み', ['lead', 'maker', 'worker']]);
+    expect(move('worker', 'doing', 'done')).toEqual(['作業完了', ['lead', 'maker']]);
+    expect(move('monitor', 'done', 'shipped')).toEqual(['処理済', ['lead', 'maker', 'worker']]);
     expect(move('lead', 'shipped', 'doing')).toEqual(['作業中に戻りました', ['maker', 'worker']]);
     // まだ見ていない状態のお知らせは、最新の1件だけ残る
     expect(ok('maker', 'notices.list').notices.map((x: any) => x.title)).toEqual(['作業中に戻りました：山田商店 ミカン 5kg×10']);

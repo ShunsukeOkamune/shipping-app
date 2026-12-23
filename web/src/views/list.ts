@@ -68,7 +68,7 @@ export function renderList(main: HTMLElement): () => void {
     loading = false;
     void load();
   };
-  // 一覧は終わっていないものなので、出荷済みは選択肢に出さない（作業の「完了」は終わり扱い）
+  // 一覧は終わっていないものなので、処理済は選択肢に出さない（作業の「作業完了」は終わり扱い）
   const openStatuses: TaskStatus[] = ['draft', ...FLOWS.order.filter((s) => s !== 'shipped')];
   const body = h('div', { class: 'checklist' }, h('p', { class: 'center muted' }, '読み込み中…'));
   const status = h('p', { class: 'muted small updated' });

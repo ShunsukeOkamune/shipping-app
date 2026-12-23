@@ -2,7 +2,7 @@
 // 前回開いたときの内容をすぐ表示し、裏で最新に読み直す。
 import { deliveryText } from '../../../gas/src/core/shipping';
 import type { Visibility } from '../../../gas/src/core/types';
-import { normalizeStatus } from '../../../gas/src/core/workflow';
+import { finalStatus, normalizeStatus } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { forgetTask, getCached, setCached } from '../cache';
 import { goHome } from '../nav';
@@ -261,7 +261,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
           row('受付経路', CHANNEL_LABELS[t.channel] ?? ''),
           row('元資料', t.sourceLink ? h('a', { href: t.sourceLink, target: '_blank', rel: 'noopener' }, '開く') : ''),
           row('登録', `${staffName(t.createdBy)}　${fmtDateTime(t.createdAt)}`),
-          row(t.type === 'work' ? '完了' : '出荷', t.completedAt ? `${staffName(t.completedBy)}　${fmtDateTime(t.completedAt)}` : ''),
+          row(STATUS_LABELS[finalStatus(t.type)], t.completedAt ? `${staffName(t.completedBy)}　${fmtDateTime(t.completedAt)}` : ''),
           row('番号', t.id),
         ),
         h(

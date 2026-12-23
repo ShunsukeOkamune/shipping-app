@@ -1,5 +1,6 @@
 // 種別ごとの工程と、状態を変える・1段戻す・キャンセルするときのルール。GASに依存しない。
 // 2026-12-20 岡宗さんの確認で、状態は「未着手→作業中→完了→出荷済み」に統一した（docs/notes.md）。
+// 2026-12-23 岡宗さんの指示で名前だけ変更：done「完了」→「作業完了」（現場の準備ができた）、shipped「出荷済み」→「処理済」（納品書などの事務処理も終わった）。
 import type { TaskStatus, TaskType } from './types';
 
 /** 種別の名前（2026-12-21 岡宗さんの指示で「受注・社内注文・業務タスク」に変更） */
@@ -12,13 +13,13 @@ export const TYPE_LABELS: Record<TaskType, string> = {
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: '未着手',
   doing: '作業中',
-  done: '完了',
-  shipped: '出荷済み',
+  done: '作業完了',
+  shipped: '処理済',
   cancelled: 'キャンセル',
   draft: '仮登録',
 };
 
-/** 種別ごとの工程の並び（キャンセルは含まない）。作業タスクは出荷しないので「完了」まで */
+/** 種別ごとの工程の並び（キャンセルは含まない）。業務タスクは出荷しないので「作業完了」まで */
 export const FLOWS: Record<TaskType, TaskStatus[]> = {
   order: ['todo', 'doing', 'done', 'shipped'],
   own: ['todo', 'doing', 'done', 'shipped'],
@@ -54,7 +55,7 @@ export function isStatus(v: unknown): v is TaskStatus {
 
 type TaskLike = { type: TaskType; status: TaskStatus };
 
-/** 工程の最後の状態（出荷は「出荷済み」、作業は「完了」） */
+/** 工程の最後の状態（出荷は「処理済」、業務タスクは「作業完了」） */
 export function finalStatus(type: TaskType): TaskStatus {
   const flow = FLOWS[type];
   return flow[flow.length - 1];

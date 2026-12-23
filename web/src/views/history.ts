@@ -65,7 +65,7 @@ export function renderHistory(main: HTMLElement): void {
       'div',
       { class: 'page' },
       h('h1', { class: 'page-title' }, '履歴'),
-      h('p', { class: 'muted' }, '発送済・完了・キャンセルになったものを探せます（終わった日で絞り込みます）'),
+      h('p', { class: 'muted' }, '処理済・作業完了（業務タスク）・キャンセルになったものを探せます（終わった日で絞り込みます）'),
       h(
         'form',
         {
