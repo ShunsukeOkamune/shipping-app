@@ -21,6 +21,7 @@ import {
 } from '../core/workflow';
 import { canSee, hasRole } from '../core/permissions';
 import type { Actor, AnyContext, AuthContext } from './auth';
+import { forgetNotices, notifyTask, unreadCount } from './notices';
 
 /** 受付経路 */
 export const CHANNELS = ['phone', 'fax', 'mail', 'line', 'messenger', 'other'] as const;
@@ -323,7 +324,9 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   deps.db.tasks.insert(task);
   const rows = writeItems(deps, task.id, list);
   audit(deps, ctx.actor, 'task.create', task.id, undefined, forAudit({ ...f, type, status: task.status, items: list }));
-  return view(runHooks(deps, task, rows), rows, ctx);
+  const saved = runHooks(deps, task, rows);
+  notifyTask(deps, { before: null, after: saved, items: rows, actor: ctx.actor });
+  return view(saved, rows, ctx);
 }
 
 export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): TaskView {
@@ -378,7 +381,9 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   deps.db.tasks.update(task.id, patch);
   const rows = itemsChanged ? writeItems(deps, task.id, list) : itemsOf(deps, task.id);
   if (Object.keys(after).length) audit(deps, ctx.actor, 'task.update', task.id, forAudit(before), forAudit(after));
-  return view(runHooks(deps, { ...task, ...patch }, rows), rows, ctx);
+  const saved = runHooks(deps, { ...task, ...patch }, rows);
+  notifyTask(deps, { before: task, after: saved, items: rows, itemsChanged, actor: ctx.actor });
+  return view(saved, rows, ctx);
 }
 
 /** キャンセルする前の状態を履歴から探す */
@@ -463,7 +468,9 @@ export function transitionTask(deps: Deps, ctx: AnyContext, payload: unknown): T
   audit(deps, ctx.actor, 'task.transition', task.id, { status: task.status }, { status: to, op: p.action });
   const next = { ...task, ...patch };
   const rows = itemsOf(deps, task.id);
-  return view(runHooks(deps, next, rows), rows, ctx);
+  const saved = runHooks(deps, next, rows);
+  notifyTask(deps, { before: task, after: saved, items: rows, actor: ctx.actor });
+  return view(saved, rows, ctx);
 }
 
 /** 終わった日（発送済・完了は完了日時、キャンセルは最後に更新した日時）の日本時間の日付 */
@@ -539,6 +546,8 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
     today,
     truncated,
     tasks: list.map((t) => view(t, itemMap.get(t.id) ?? [], ctx)),
+    // 未確認のお知らせの数（上の帯の印）
+    ...(ctx.staff ? { unread: unreadCount(deps, ctx.staff) } : {}),
   };
 }
 
@@ -585,6 +594,7 @@ export function deleteTask(deps: Deps, ctx: AuthContext, payload: unknown): { id
   audit(deps, ctx.actor, 'task.delete', task.id, { ...task, items: list }, undefined);
   deps.db.taskItems.remove((i) => i.taskId === task.id);
   deps.db.tasks.remove((t) => t.id === task.id);
+  forgetNotices(deps, task.id);
   return { id: task.id };
 }
 

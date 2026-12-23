@@ -1,6 +1,8 @@
 // 画面の入口。ログイン状態を確かめて、URLの # の後ろで画面を切り替える。
 import { apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
 import { trackPlace } from './nav';
+import { noticeLink } from './notices';
+import { disablePush, syncPush } from './push';
 import { IS_DEV_SCREEN } from './ns';
 import { enablePullToRefresh } from './pull';
 import './styles.css';
@@ -29,12 +31,14 @@ function brandAsMonitor(): void {
 }
 import { loadCachedMasters, loadCachedMe, loadMasters, saveMe, state } from './state';
 import { confirmDialog, h, mount, toast } from './ui';
+import { notifyChanged } from './tasks';
 import { renderAdmin } from './views/admin';
 import { renderDetail } from './views/detail';
 import { renderHistory } from './views/history';
 import { renderList } from './views/list';
 import { renderLogin } from './views/login';
 import { isMonitorDevice, renderMonitor } from './views/monitor';
+import { renderNotices } from './views/notices';
 import { renderEditTask, renderNewTask } from './views/taskForm';
 import { renderToday } from './views/today';
 
@@ -52,6 +56,8 @@ async function logout() {
   // 意図せず押したときのため、確認してからログアウトする
   const ok = await confirmDialog('ログアウトしますか？\n次に使うときは、もう一度PINを入力します。', 'ログアウトする');
   if (!ok) return;
+  // ログアウトした端末に、通知が届き続けないようにする
+  await disablePush().catch(() => {});
   try {
     await call('auth.logout', undefined, { write: true });
   } catch {
@@ -78,6 +84,7 @@ function shell(active: string): HTMLElement {
         'nav',
         { class: 'nav' },
         h('span', { class: 'me-name' }, me.name),
+        noticeLink(active === '#/notices'),
         // 管理者・主担当だけ「設定」を出す（主担当は出荷方法の初期値だけ。2026-12-21 「管理」から名前を変更）
         me.role === 'admin' || me.role === 'lead'
           ? h('a', { href: '#/admin', class: active === '#/admin' ? 'nav-link active' : 'nav-link' }, '設定')
@@ -121,7 +128,10 @@ async function route(): Promise<void> {
   trackPlace(hash);
 
   if (hash === '#/login' || !getToken()) {
-    await renderLogin(app, () => navigate('#/'));
+    await renderLogin(app, () => {
+      navigate('#/');
+      void syncPush();
+    });
     return;
   }
 
@@ -158,6 +168,9 @@ async function route(): Promise<void> {
     case 'history':
       renderHistory(shell('#/history'));
       return;
+    case 'notices':
+      renderNotices(shell('#/notices'));
+      return;
     case 'task':
       if (sub === 'edit') await renderEditTask(shell(''), id);
       else renderDetail(shell(''), id);
@@ -193,11 +206,18 @@ async function start() {
     }
     // 入力中の画面は作り直さない（書きかけが消えるため）
     if (changed && !/^#\/(new|task\/[^/]+\/edit)/.test(location.hash)) void route();
+    void syncPush();
   }
 }
 void start();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent<{ type?: string; hash?: string }>) => {
+    if (isMonitorDevice()) return;
+    // 通知を押した：そのタスクを開く。通知が届いた：一覧と未確認の数を読み直す
+    if (e.data?.type === 'open' && e.data.hash) navigate(e.data.hash);
+    if (e.data?.type === 'notice') notifyChanged();
+  });
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });

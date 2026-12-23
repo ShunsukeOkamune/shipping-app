@@ -6,6 +6,7 @@ import * as admin from './handlers/admin';
 import * as auth from './handlers/auth';
 import * as devices from './handlers/devices';
 import { getMasters, setDefaultShippingMethod } from './handlers/masters';
+import * as notices from './handlers/notices';
 import * as tasks from './handlers/tasks';
 import { voiceLearn, voiceNames } from './handlers/voice';
 
@@ -49,6 +50,12 @@ const routes: Record<string, Route> = {
   'tasks.transition': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.transitionTask(d, c, p) },
   'tasks.delete': { role: 'lead', write: true, run: (d, c, p) => tasks.deleteTask(d, c, p) },
   'tasks.reorder': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.reorderTasks(d, c, p) },
+
+  'notices.list': { role: 'staff', write: false, run: (d, c) => notices.listNotices(d, c) },
+  'notices.read': { role: 'staff', write: true, run: (d, c, p) => notices.readNotices(d, c, p) },
+  'push.register': { role: 'staff', write: true, run: (d, c, p) => notices.registerPush(d, c, p) },
+  'push.unregister': { role: 'staff', write: true, run: (d, _c, p) => notices.unregisterPush(d, p) },
+  'push.test': { role: 'staff', write: true, run: (d, c) => notices.testPush(d, c) },
 
   'voice.names': { role: 'staff', write: false, run: (d) => voiceNames(d) },
   'voice.learn': { role: 'staff', write: true, run: (d, _c, p) => voiceLearn(d, p) },

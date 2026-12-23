@@ -20,10 +20,12 @@ import {
   type TaskList,
   type TaskView,
 } from '../tasks';
+import { setUnread } from '../notices';
 import { NS } from '../ns';
 import { state } from '../state';
 import { h, mount, toast } from '../ui';
 import { installGuide } from './install';
+import { pushGuide } from './notices';
 
 const CACHE_KEY = 'list.today';
 
@@ -39,6 +41,7 @@ export function renderToday(main: HTMLElement): () => void {
       'div',
       { class: 'page' },
       installGuide(),
+      pushGuide(),
       h('div', { class: 'row-between' }, title, mineToggle(() => current && draw(current))),
       body,
       status,
@@ -128,6 +131,7 @@ export function renderToday(main: HTMLElement): () => void {
       if (sessionStorage.getItem(LOADED_KEY)) r.tasks.filter(isClosed).forEach((t) => sticky.keep(t.id));
       sessionStorage.setItem(LOADED_KEY, '1');
       current = r;
+      setUnread(r.unread);
       setCached(CACHE_KEY, r);
       draw(r);
       status.textContent = '30秒ごとに自動で更新します';

@@ -1,5 +1,6 @@
 // GAS 上での Deps / Platform の実装。
-import type { Crypto, Db, Deps, VoiceWord } from '../core/deps';
+import type { Crypto, Db, Deps, PushToken, VoiceWord } from '../core/deps';
+import type { Notice } from '../core/notify';
 import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from '../core/types';
 import type { Platform } from '../router';
 import { SHEETS } from '../schema';
@@ -15,6 +16,10 @@ export const PROP = {
   CALENDAR_ID: 'CALENDAR_ID',
   /** 部門ID → カレンダーID の JSON */
   CALENDAR_IDS: 'CALENDAR_IDS',
+  /** 通知（FCM）：サービスアカウントの鍵のJSON（秘密）、ウェブアプリの設定のJSON、ウェブプッシュ証明書の公開鍵 */
+  FCM_SERVICE_ACCOUNT: 'FCM_SERVICE_ACCOUNT',
+  FCM_WEB_CONFIG: 'FCM_WEB_CONFIG',
+  FCM_VAPID_KEY: 'FCM_VAPID_KEY',
 } as const;
 
 export function props(): GoogleAppsScript.Properties.Properties {
@@ -75,6 +80,8 @@ export function createDb(ss: GoogleAppsScript.Spreadsheet.Spreadsheet): Db {
     taskItems: new SheetTable<TaskItem>(ss, SHEETS.taskItems),
     devices: new SheetTable<Device>(ss, SHEETS.devices),
     voiceWords: new SheetTable<VoiceWord>(ss, SHEETS.voiceWords),
+    notices: new SheetTable<Notice>(ss, SHEETS.notices),
+    pushTokens: new SheetTable<PushToken>(ss, SHEETS.pushTokens),
   };
 }
 

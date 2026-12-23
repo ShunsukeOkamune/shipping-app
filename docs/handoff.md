@@ -78,7 +78,8 @@
 | Devices | id、name、department、keyHash、active |
 | Departments | id、name、color（果樹・山林・緑化） |
 | ShippingMethods | id、name（ヤマト運輸、佐川急便、引き取り） |
-| PushTokens | staffId、fcmToken、deviceLabel、createdAt（段階3） |
+| PushTokens | staffId、fcmToken（FID＝Firebaseが端末ごとに付ける番号を入れる）、deviceLabel、createdAt（段階3） |
+| Notices | id、staffId、taskId、kind、title、body、at、readAt（段階3。アプリ内のお知らせ。30日で消える） |
 | AuditLog | at、who、action、taskId、before、after |
 
 - 日付は日本時間（Asia/Tokyo）で扱う。

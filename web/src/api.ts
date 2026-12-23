@@ -1,5 +1,6 @@
 // GAS の API を呼ぶ。本文は JSON を text/plain で送る（CORSの事前確認を避けるため）。
 
+import type { PushConfig } from '../../gas/src/core/deps';
 import { NS, resetIfApiChanged } from './ns';
 
 export interface StaffPublic {
@@ -13,6 +14,8 @@ export interface StaffPublic {
 }
 
 export interface Masters {
+  /** 通知の設定。会社側の準備ができていなければ null */
+  push?: PushConfig | null;
   departments: { id: string; name: string; color: string; defaultShippingMethod?: string }[];
   staff: { id: string; name: string; departments: string[]; active: boolean }[];
   shippingMethods: { id: string; name: string; active: boolean }[];

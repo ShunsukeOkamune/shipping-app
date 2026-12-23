@@ -54,6 +54,8 @@ export interface TaskView {
 }
 
 export interface TaskList {
+  /** 未確認のお知らせの数 */
+  unread?: number;
   today: string;
   truncated: boolean;
   tasks: TaskView[];

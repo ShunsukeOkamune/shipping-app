@@ -4,6 +4,7 @@ import { isRole } from '../core/permissions';
 import { generatePin, hashPin } from '../core/pin';
 import { AppError, type Staff } from '../core/types';
 import { revokeSessions, type AuthContext } from './auth';
+import { revokePush } from './notices';
 import { toPublic } from './staffView';
 
 function audit(deps: Deps, ctx: AuthContext, action: string, before: unknown, after: unknown) {
@@ -136,7 +137,10 @@ export function setStaffActive(deps: Deps, ctx: AuthContext, payload: unknown) {
   const patch = { active: p.active, updatedAt: deps.now().toISOString(), version: s.version + 1 };
   deps.db.staff.update(s.id, patch);
   let revoked = 0;
-  if (!p.active) revoked = revokeSessions(deps, s.id);
+  if (!p.active) {
+    revoked = revokeSessions(deps, s.id);
+    revokePush(deps, s.id);
+  }
   audit(deps, ctx, p.active ? 'admin.staff.enable' : 'admin.staff.disable', { active: s.active }, { active: p.active });
   return { staff: { ...toPublic({ ...s, ...patch }, deps.now()), version: patch.version }, revoked };
 }
@@ -156,7 +160,10 @@ export function resetPin(deps: Deps, ctx: AuthContext, payload: unknown) {
     version: s.version + 1,
   };
   deps.db.staff.update(s.id, patch);
-  if (s.id !== ctx.staff.id) revokeSessions(deps, s.id);
+  if (s.id !== ctx.staff.id) {
+    revokeSessions(deps, s.id);
+    revokePush(deps, s.id);
+  }
   audit(deps, ctx, 'admin.staff.resetPin', undefined, { id: s.id });
   return { staff: { ...toPublic({ ...s, ...patch }, deps.now()), version: patch.version }, pin };
 }

@@ -10,6 +10,8 @@ import { INITIAL_DEPARTMENTS, INITIAL_SHIPPING_METHODS } from '../../gas/src/sch
 
 const KEY = 'shipping.mock.v4';
 const PEPPER = 'mock-pepper';
+/** 通知の案内の見た目を試すための仮の設定（実際には登録できない） */
+const MOCK_PUSH = { firebase: { apiKey: 'mock', projectId: 'mock', messagingSenderId: '0', appId: 'mock' }, vapidKey: 'mock' };
 
 class MemTable<T extends object> implements Table<T> {
   constructor(
@@ -72,6 +74,8 @@ const KEYS: Record<keyof Db, string> = {
   taskItems: 'id',
   devices: 'id',
   voiceWords: 'id',
+  notices: 'id',
+  pushTokens: 'fcmToken',
 };
 
 type Store = Record<keyof Db, object[]>;
@@ -170,6 +174,8 @@ function seed(): Store {
     ],
     devices: [],
     voiceWords: [],
+    notices: [],
+    pushTokens: [],
   };
 }
 
@@ -198,7 +204,7 @@ export async function mockHandle(body: string): Promise<any> {
   for (const k of Object.keys(KEYS) as (keyof Db)[]) {
     tables[k] = new MemTable(store[k] ?? [], KEYS[k] as never);
   }
-  const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn };
+  const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn, outbox: [], push: MOCK_PUSH };
   const res = handle(body, deps, platform, console.error);
   const next = {} as Store;
   for (const k of Object.keys(tables) as (keyof Db)[]) next[k] = tables[k].rows;

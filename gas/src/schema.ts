@@ -109,6 +109,14 @@ export const SHEETS = {
     name: 'PushTokens',
     key: 'fcmToken',
     columns: { staffId: 's', fcmToken: 's', deviceLabel: 's', createdAt: 's' },
+    autoCreate: true,
+  },
+  // アプリ内のお知らせ（2026-12-23 追加）。30日たった行は自動で消える
+  notices: {
+    name: 'Notices',
+    key: 'id',
+    columns: { id: 's', staffId: 's', taskId: 's', kind: 's', title: 's', body: 's', at: 's', readAt: 's' },
+    autoCreate: true,
   },
   auditLog: {
     name: 'AuditLog',

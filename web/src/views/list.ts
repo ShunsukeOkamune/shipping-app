@@ -1,4 +1,5 @@
 // タスク一覧：終わっていないものを出荷予定日順に。種別・状態・部門で絞り込む。
+import { setUnread } from '../notices';
 import { NS } from '../ns';
 import { call } from '../api';
 import { getCached, setCached } from '../cache';
@@ -187,6 +188,7 @@ export function renderList(main: HTMLElement): () => void {
       const keep = (current?.tasks ?? []).filter((t) => isClosed(t) && !ids.has(t.id) && sticky.has(t.id));
       if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       current = r;
+      setUnread(r.unread);
       setCached(key, r);
       draw(r);
       status.textContent = '30秒ごとに自動で更新します';

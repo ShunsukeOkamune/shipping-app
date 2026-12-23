@@ -6,6 +6,7 @@ import { normalizeStatus } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { forgetTask, getCached, setCached } from '../cache';
 import { goHome } from '../nav';
+import { readTaskNotices } from '../notices';
 import { deptName, state } from '../state';
 import {
   canCancel,
@@ -120,6 +121,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
         if (!main.isConnected) return;
         current = d;
         cacheDetail(d);
+        void readTaskNotices(id);
         draw(d, false);
       })
       .catch((e: unknown) => {

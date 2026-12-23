@@ -4,7 +4,7 @@
 // 新しく開き直さずに戻るので、そのあとスマホの「戻る」を押しても、保存済みの変更画面は出てこない。
 import { NS } from './ns';
 
-const HOMES = ['#/', '#/list', '#/history'];
+const HOMES = ['#/', '#/list', '#/history', '#/notices'];
 const KEY = `${NS}nav`;
 
 interface Nav {

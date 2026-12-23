@@ -18,7 +18,7 @@ export function getMasters(deps: Deps) {
     .all()
     .sort((a, b) => a.sort - b.sort)
     .map(({ id, name, active }) => ({ id, name, active }));
-  return { departments, staff, shippingMethods };
+  return { departments, staff, shippingMethods, push: deps.push ?? null };
 }
 
 /**

@@ -1,6 +1,7 @@
 // GAS の入口。Webアプリとして公開し、画面（PWA）からの POST を受ける。
 import { createCalendarHooks } from './gas/calendar';
 import { createDeps, gasPlatform } from './gas/platform';
+import { checkPush, pushConfig, sendPush } from './gas/push';
 import {
   backupSpreadsheet,
   createFirstAdmin,
@@ -23,6 +24,7 @@ export const GLOBALS = [
   'installTriggers',
   'setupCalendar',
   'resyncCalendar',
+  'checkPush',
 ];
 
 function json(obj: unknown): GoogleAppsScript.Content.TextOutput {
@@ -41,12 +43,21 @@ export function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Cont
     deps = createDeps();
     // カレンダーへの反映。失敗してもタスクの操作は止めない（handlers/tasks.ts の runHooks）
     deps.hooks = createCalendarHooks(deps.db);
+    deps.outbox = [];
+    deps.push = pushConfig();
   } catch (err) {
     console.error(err);
     return json({ ok: false, error: { code: 'SERVER_ERROR', message: 'サーバーの設定が終わっていません。管理者に連絡してください' } });
   }
   // 顧客情報などがログに出ないよう、本文はログに出さない
-  return json(handle(body, deps, gasPlatform, (m) => console.error(m)));
+  const res = handle(body, deps, gasPlatform, (m) => console.error(m));
+  // スマホへの通知は、ほかの人を待たせないようロックの外で送る。送れなくても操作は成功のまま
+  try {
+    sendPush(deps.db, deps.outbox);
+  } catch (err) {
+    console.error(`通知を送れませんでした: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return json(res);
 }
 
-export { setup, initProperties, createFirstAdmin, backupSpreadsheet, installTriggers, setupCalendar, resyncCalendar };
+export { setup, initProperties, createFirstAdmin, backupSpreadsheet, installTriggers, setupCalendar, resyncCalendar, checkPush };

@@ -48,3 +48,43 @@ self.addEventListener('fetch', (event) => {
       ),
   );
 });
+
+// ---------- スマホへの通知（送る側は gas/src/gas/push.ts） ----------
+
+self.addEventListener('push', (event) => {
+  let d = {};
+  try {
+    d = event.data.json().data || {};
+  } catch {
+    // 読めない通知でも、何か表示しないと端末に通知を止められることがある（iPhone）
+  }
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(d.title || 'タスク管理', {
+        body: d.body || '新しいお知らせがあります',
+        icon: './icons/icon-192.png',
+        tag: d.id || undefined,
+        data: { hash: d.taskId ? `#/task/${encodeURIComponent(d.taskId)}` : '#/notices' },
+      }),
+      tellScreens({ type: 'notice' }),
+    ]),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const hash = (event.notification.data && event.notification.data.hash) || '#/notices';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async (list) => {
+      const open = list.find((c) => c.visibilityState === 'visible') || list[0];
+      if (!open) return self.clients.openWindow(SCOPE + hash);
+      open.postMessage({ type: 'open', hash });
+      return open.focus();
+    }),
+  );
+});
+
+/** 開いている画面に知らせる */
+function tellScreens(message) {
+  return self.clients.matchAll({ type: 'window' }).then((list) => list.forEach((c) => c.postMessage(message)));
+}

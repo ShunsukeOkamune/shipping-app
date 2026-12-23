@@ -1,5 +1,6 @@
 // 処理が外の世界（スプレッドシート、時計、暗号）に触れるときの窓口。
 // GAS上ではGASの実装を、テストではメモリ上の実装を渡す。
+import type { Notice } from './notify';
 import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from './types';
 
 export interface Table<T> {
@@ -25,6 +26,20 @@ export interface VoiceWord {
   updatedAt: string;
 }
 
+/** 通知を受け取る端末。fcmToken には FID（Firebase インストール ID）を入れる */
+export interface PushToken {
+  staffId: string;
+  fcmToken: string;
+  deviceLabel: string;
+  createdAt: string;
+}
+
+/** 画面側で通知を登録するための設定（公開してよい値だけ） */
+export interface PushConfig {
+  firebase: { apiKey: string; projectId: string; messagingSenderId: string; appId: string };
+  vapidKey: string;
+}
+
 export interface Db {
   staff: Table<Staff>;
   sessions: Table<Session>;
@@ -35,10 +50,12 @@ export interface Db {
   taskItems: Table<TaskItem>;
   devices: Table<Device>;
   voiceWords: Table<VoiceWord>;
+  notices: Table<Notice>;
+  pushTokens: Table<PushToken>;
 }
 
 /**
- * タスクが変わったときに外の仕組み（カレンダー、段階3の通知、段階4のfreee）へ知らせる窓口。
+ * タスクが変わったときに外の仕組み（カレンダー、段階4のfreee）へ知らせる窓口。
  * 失敗してもアプリの操作は止めない。
  */
 export interface TaskHooks {
@@ -65,6 +82,10 @@ export interface Deps {
   /** スクリプトプロパティの PIN_PEPPER */
   pepper: string;
   hooks?: TaskHooks;
+  /** スマホに送るお知らせ。操作が終わったあと（ロックの外）で送る */
+  outbox?: Notice[];
+  /** 通知の設定。Firebaseの準備ができていなければ null */
+  push?: PushConfig | null;
   /** 管理者向けのログ。顧客の住所・電話番号は渡さないこと */
   log?: (message: string) => void;
 }
