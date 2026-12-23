@@ -57,6 +57,8 @@ export interface TaskList {
   /** 未確認のお知らせの数 */
   unread?: number;
   today: string;
+  /** 明日の日付（本日の画面だけ。tasks に明日の分も入っている） */
+  tomorrow?: string;
   truncated: boolean;
   tasks: TaskView[];
 }

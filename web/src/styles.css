@@ -591,6 +591,41 @@ body.monitor-mode {
   font-size: 0.9rem;
 }
 
+/* 本日の「今日の予定」「明日の予定」の切り替え（左右半分ずつ） */
+.day-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 18px 0 10px;
+}
+
+.day-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 6px 4px;
+  border: 2px solid var(--green);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--green-dark);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.day-tab .day-count {
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.day-tab.active {
+  background: var(--green);
+  color: #fff;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;

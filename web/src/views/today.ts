@@ -1,4 +1,5 @@
 ﻿// 本日：予定日が今日のもの。予定日を過ぎて終わっていないものと、仮登録も上に出す。
+// 「今日の予定」「明日の予定」は横に並んだタブで切り替える（2026-12-23 岡宗さんの指示）。
 // カードは長押しで並べ替えられる（全員で同じ順。新しく登録したものは下に入る）。
 // 前回の内容をすぐ表示し、裏で最新に読み直す。状態のボタンは押した瞬間に表示を変える。
 import { call } from '../api';
@@ -55,6 +56,8 @@ export function renderToday(main: HTMLElement): () => void {
   const sticky = stickyPlaces(`today.${who}`);
   /** アプリを開いてから一度でも最新を読んだか（開き直した直後は、終わったものをとどめない） */
   const LOADED_KEY = `${NS}todayLoaded.${who}`;
+  /** 「明日の予定」を選んだ日。日付が変わったら今日の予定に戻す */
+  const DAY_KEY = `${NS}todayTab.${who}`;
   let current = getCached<TaskList>(CACHE_KEY);
   if (current) {
     draw(current);
@@ -83,8 +86,29 @@ export function renderToday(main: HTMLElement): () => void {
     const pick = (s: string) => placed.filter((x) => x.s === s).map((x) => x.t);
     const drafts = pick('draft');
     const late = pick('late');
-    const open = pick('open');
-    const closed = pick('closed');
+    // 今日・明日の予定は、選んでいるタブの分だけを出す（両方とも読み込み済みなので、すぐ切り替わる）
+    const isNext = (t: TaskView) => !!r.tomorrow && t.shipDate === r.tomorrow;
+    const showNext = sessionStorage.getItem(DAY_KEY) === r.today;
+    const dayOf = (s: string, next: boolean) => pick(s).filter((t) => isNext(t) === next);
+    const open = dayOf('open', showNext);
+    const closed = dayOf('closed', showNext);
+    const dayName = showNext ? '明日' : '今日';
+    const dayTab = (next: boolean) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `day-tab${next === showNext ? ' active' : ''}`,
+          'aria-pressed': String(next === showNext),
+          onclick: () => {
+            if (next) sessionStorage.setItem(DAY_KEY, r.today);
+            else sessionStorage.removeItem(DAY_KEY);
+            draw(current ?? r);
+          },
+        },
+        h('span', {}, next ? '明日の予定' : '今日の予定'),
+        h('span', { class: 'day-count' }, count(dayOf('open', next))),
+      );
     const card = (t: TaskView) => taskCard(t, r.today, onChanged);
     // 長押しで並べ替えられるまとまり。並べた順は全員の画面で同じになる
     const group = (list: TaskView[]) => sortable(h('div', {}, list.map(card)), reorder);
@@ -100,9 +124,9 @@ export function renderToday(main: HTMLElement): () => void {
       drafts.length ? group(drafts) : null,
       late.length ? h('h2', { class: 'section-title late' }, `予定日を過ぎたもの（${count(late)}）`) : null,
       late.length ? group(late) : null,
-      h('h2', { class: 'section-title' }, `今日の予定（${count(open)}）`),
+      h('div', { class: 'day-tabs' }, dayTab(false), dayTab(true)),
       open.length ? group(open) : null,
-      openLeft ? null : h('p', { class: 'muted' }, '今日の予定で残っているものはありません。'),
+      openLeft ? null : h('p', { class: 'muted' }, `${dayName}の予定で残っているものはありません。`),
       closed.length ? h('h2', { class: 'section-title' }, `終わったもの（${closed.length}件）`) : null,
       ...closed.map(card),
     );
@@ -125,7 +149,7 @@ export function renderToday(main: HTMLElement): () => void {
     if (loading) return;
     loading = true;
     try {
-      const r = await call<TaskList>('tasks.list', { scope: 'today' });
+      const r = await call<TaskList>('tasks.list', { scope: 'today', tomorrow: true });
       if (!main.isConnected) return;
       // 見ている間にほかの人が終わらせたカードも、勝手に動かさずその場に残す
       if (sessionStorage.getItem(LOADED_KEY)) r.tasks.filter(isClosed).forEach((t) => sticky.keep(t.id));

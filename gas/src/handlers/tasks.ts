@@ -484,6 +484,7 @@ function closedDate(t: Task): string {
  * - open：終わっていないもの（出荷予定日順）
  * - today：予定日が今日のもの（終わったものも含む）と、予定日を過ぎて終わっていないもの・今日終わったもの
  * - closed：発送済・完了・キャンセル（履歴。終わった日の新しい順）
+ * today のとき tomorrow: true を付けると、予定日が明日のものも一緒に返し、明日の日付を tomorrow に入れる
  */
 export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   const p = (payload ?? {}) as Input;
@@ -495,6 +496,7 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
     if (p.scope === undefined) scope = 'today';
     dept = ctx.device.department;
   }
+  const tomorrow = scope === 'today' && p.tomorrow === true ? jstDate(new Date(deps.now().getTime() + 86_400_000)) : '';
   const types = Array.isArray(p.types) ? p.types.filter(isTaskType) : [];
   const from = isDateString(p.from) ? p.from : '';
   const to = isDateString(p.to) ? p.to : '';
@@ -516,7 +518,7 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
     if (scope === 'today') {
       // 仮登録は、受注日（なければ登録した日）から本登録するまで毎日出す
       if (t.status === 'draft') return draftDate(t) <= today;
-      if (t.shipDate === today) return true;
+      if (t.shipDate === today || (tomorrow && t.shipDate === tomorrow)) return true;
       // 予定日を過ぎたものは、終わっていないか、今日終わったものを出す（遅れて今日発送した分が消えないように）
       return t.shipDate < today && (!isClosed(t) || closedDate(t) === today);
     }
@@ -544,6 +546,7 @@ export function listTasks(deps: Deps, ctx: AnyContext, payload: unknown) {
   if (truncated) list = list.slice(0, MAX_LIST);
   return {
     today,
+    ...(tomorrow ? { tomorrow } : {}),
     truncated,
     tasks: list.map((t) => view(t, itemMap.get(t.id) ?? [], ctx)),
     // 未確認のお知らせの数（上の帯の印）

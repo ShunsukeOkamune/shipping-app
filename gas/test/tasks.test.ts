@@ -184,6 +184,16 @@ describe('一覧', () => {
     env.advance(86_400_000); // 翌日には出ない
     expect(ok('tasks.list', { scope: 'today' }, staff).tasks.find((t: any) => t.id === late.id)).toBeUndefined();
   });
+  it('本日：tomorrow を付けると、明日の分も一緒に返す（付けなければ今までどおり）', () => {
+    ok('tasks.create', { ...orderInput, shipDate: '2026-12-20', customerName: '明日商店' }, staff);
+    const names = (r: any) => r.tasks.map((t: any) => t.customerName || t.title);
+    const plain = ok('tasks.list', { scope: 'today' }, staff);
+    expect(names(plain)).not.toContain('明日商店');
+    expect(plain.tomorrow).toBeUndefined();
+    const r = ok('tasks.list', { scope: 'today', tomorrow: true }, staff);
+    expect(r.tomorrow).toBe('2026-12-20');
+    expect(names(r)).toEqual(['遅れ商店', '今日商店', '草刈り', '明日商店']);
+  });
   it('部門と種別で絞り込める', () => {
     expect(ok('tasks.list', { scope: 'open', department: 'sanrin' }, staff).tasks).toHaveLength(1);
     expect(ok('tasks.list', { scope: 'open', types: ['work'] }, staff).tasks).toHaveLength(1);
