@@ -34,6 +34,7 @@ import { confirmDialog, h, mount, toast } from './ui';
 import { notifyChanged } from './tasks';
 import { renderAdmin } from './views/admin';
 import { renderDetail } from './views/detail';
+import { renderHelp } from './views/help';
 import { renderHistory } from './views/history';
 import { renderList } from './views/list';
 import { renderLogin } from './views/login';
@@ -68,7 +69,7 @@ async function logout() {
   navigate('#/login');
 }
 
-/** 上の帯（アプリ名・設定・ログアウト）と、下のタブ（本日・一覧・登録・履歴） */
+/** 上の帯（アプリ名・お知らせ・設定・ヘルプ・ログアウト）と、下のタブ（本日・一覧・登録・履歴） */
 function shell(active: string): HTMLElement {
   const me = state.me!;
   const main = h('main', { id: 'main' });
@@ -89,6 +90,7 @@ function shell(active: string): HTMLElement {
         me.role === 'admin' || me.role === 'lead'
           ? h('a', { href: '#/admin', class: active === '#/admin' ? 'nav-link active' : 'nav-link' }, '設定')
           : null,
+        h('a', { href: '#/help', class: active === '#/help' ? 'nav-link active' : 'nav-link' }, 'ヘルプ'),
         h('button', { class: 'nav-link as-button', onclick: () => void logout() }, 'ログアウト'),
       ),
     ),
@@ -171,6 +173,9 @@ async function route(): Promise<void> {
     case 'notices':
       renderNotices(shell('#/notices'));
       return;
+    case 'help':
+      renderHelp(shell('#/help'), id === 'report');
+      return;
     case 'task':
       if (sub === 'edit') await renderEditTask(shell(''), id);
       else renderDetail(shell(''), id);
@@ -205,7 +210,7 @@ async function start() {
       saveMe(me.value.staff);
     }
     // 入力中の画面は作り直さない（書きかけが消えるため）
-    if (changed && !/^#\/(new|task\/[^/]+\/edit)/.test(location.hash)) void route();
+    if (changed && !/^#\/(new|help|task\/[^/]+\/edit)/.test(location.hash)) void route();
     void syncPush();
   }
 }

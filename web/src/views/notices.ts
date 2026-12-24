@@ -116,7 +116,7 @@ export function renderNotices(main: HTMLElement): void {
       ...r.notices.map((n) =>
         h(
           'a',
-          { class: `notice${n.read ? '' : ' unread'}`, href: `#/task/${n.taskId}`, onclick: () => void readTaskNotices(n.taskId) },
+          { class: `notice${n.read ? '' : ' unread'}`, href: n.kind === 'feedback' ? '#/help/report' : `#/task/${n.taskId}`, onclick: () => void readTaskNotices(n.taskId) },
           h('strong', {}, n.read ? null : h('span', { class: 'notice-dot' }, '未確認'), n.title),
           h('span', {}, n.body),
           h('small', { class: 'muted' }, fmtDateTime(n.at)),

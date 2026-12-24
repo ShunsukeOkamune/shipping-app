@@ -76,6 +76,7 @@ const KEYS: Record<keyof Db, string> = {
   voiceWords: 'id',
   notices: 'id',
   pushTokens: 'fcmToken',
+  feedback: 'id',
 };
 
 type Store = Record<keyof Db, object[]>;
@@ -176,6 +177,7 @@ function seed(): Store {
     voiceWords: [],
     notices: [],
     pushTokens: [],
+    feedback: [],
   };
 }
 

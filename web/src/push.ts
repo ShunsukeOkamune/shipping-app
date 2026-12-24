@@ -40,7 +40,7 @@ export function pushState(): PushState {
   return Notification.permission === 'granted' && registered()?.staffId === state.me?.id ? 'on' : 'off';
 }
 
-function deviceLabel(): string {
+export function deviceLabel(): string {
   const ua = navigator.userAgent;
   return isIOS() ? 'iPhone・iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : 'その他';
 }

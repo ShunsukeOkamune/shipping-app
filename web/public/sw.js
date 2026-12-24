@@ -65,7 +65,7 @@ self.addEventListener('push', (event) => {
         icon: './icons/icon-192.png',
         // 同じタスクの状態の通知は、新しいもので置き換える（たまらないように）。置き換えでも音や振動で知らせる
         ...(d.tag ? { tag: d.tag, renotify: true } : {}),
-        data: { hash: d.taskId ? `#/task/${encodeURIComponent(d.taskId)}` : '#/notices' },
+        data: { hash: d.hash ? d.hash : d.taskId ? `#/task/${encodeURIComponent(d.taskId)}` : '#/notices' },
       }),
       tellScreens({ type: 'notice' }),
     ]),

@@ -5,6 +5,7 @@ import { AppError, type ApiRequest, type ApiResponse, type Role } from './core/t
 import * as admin from './handlers/admin';
 import * as auth from './handlers/auth';
 import * as devices from './handlers/devices';
+import * as feedback from './handlers/feedback';
 import { getMasters, setDefaultShippingMethod } from './handlers/masters';
 import * as notices from './handlers/notices';
 import * as tasks from './handlers/tasks';
@@ -56,6 +57,10 @@ const routes: Record<string, Route> = {
   'push.register': { role: 'staff', write: true, run: (d, c, p) => notices.registerPush(d, c, p) },
   'push.unregister': { role: 'staff', write: true, run: (d, _c, p) => notices.unregisterPush(d, p) },
   'push.test': { role: 'staff', write: true, run: (d, c) => notices.testPush(d, c) },
+
+  'feedback.create': { role: 'staff', write: true, run: (d, c, p) => feedback.createFeedback(d, c, p) },
+  'feedback.list': { role: 'staff', write: false, run: (d, c) => feedback.listFeedback(d, c) },
+  'feedback.update': { role: 'admin', write: true, run: (d, c, p) => feedback.updateFeedback(d, c, p) },
 
   'voice.names': { role: 'staff', write: false, run: (d) => voiceNames(d) },
   'voice.learn': { role: 'staff', write: true, run: (d, _c, p) => voiceLearn(d, p) },

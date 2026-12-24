@@ -34,6 +34,19 @@ export function notifyTask(deps: Deps, change: TaskChange): void {
   }
 }
 
+/** 不具合・要望のお知らせ。taskId の列には報告の番号（F0001 など）を入れる。失敗しても送信は止めない */
+export function notifyFeedback(deps: Deps, feedbackId: string, to: string[], title: string, body: string): void {
+  if (!to.length) return;
+  try {
+    const at = deps.now().toISOString();
+    const rows: Notice[] = to.map((staffId) => ({ id: `N${deps.crypto.randomHex(8)}`, staffId, taskId: feedbackId, kind: 'feedback', title, body, at, readAt: '' }));
+    deps.db.notices.insertMany(rows);
+    deps.outbox?.push(...rows);
+  } catch (e) {
+    deps.log?.(`お知らせを作れませんでした（${feedbackId}）: ${message(e)}`);
+  }
+}
+
 /** 完全に削除したタスクのお知らせを消す */
 export function forgetNotices(deps: Deps, taskId: string): void {
   try {
@@ -49,6 +62,7 @@ function mine(deps: Deps, staff: Staff): Notice[] {
   if (!list.length) return list;
   const tasks = new Map<string, Task>(deps.db.tasks.all().map((t) => [t.id, t]));
   return list.filter((n) => {
+    if (n.kind === 'feedback') return true;
     const t = tasks.get(n.taskId);
     return !!t && canSee(t, staff);
   });
@@ -72,13 +86,13 @@ export function listNotices(deps: Deps, ctx: AuthContext) {
   };
 }
 
-/** 確認済みにする。taskId ならそのタスクの分、all なら全部 */
+/** 確認済みにする。taskId ならそのタスクの分、feedback なら不具合・要望の分、all なら全部 */
 export function readNotices(deps: Deps, ctx: AuthContext, payload: unknown) {
-  const p = (payload ?? {}) as { taskId?: unknown; all?: unknown };
-  if (p.all !== true && typeof p.taskId !== 'string') throw new AppError('BAD_REQUEST', '確認するお知らせの指定がありません');
+  const p = (payload ?? {}) as { taskId?: unknown; feedback?: unknown; all?: unknown };
+  if (p.all !== true && p.feedback !== true && typeof p.taskId !== 'string') throw new AppError('BAD_REQUEST', '確認するお知らせの指定がありません');
   const now = deps.now().toISOString();
   for (const n of deps.db.notices.all()) {
-    if (n.staffId === ctx.staff.id && !n.readAt && (p.all === true || n.taskId === p.taskId)) deps.db.notices.update(n.id, { readAt: now });
+    if (n.staffId === ctx.staff.id && !n.readAt && (p.all === true || (p.feedback === true && n.kind === 'feedback') || n.taskId === p.taskId)) deps.db.notices.update(n.id, { readAt: now });
   }
   return { unread: unreadCount(deps, ctx.staff) };
 }

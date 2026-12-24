@@ -2234,3 +2234,65 @@ fieldset.field[hidden] {
     white-space: nowrap;
   }
 }
+/* ヘルプ：使い方（押すと開く）と、不具合・要望 */
+a.day-tab {
+  text-decoration: none;
+}
+
+.help-topic {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.help-topic summary,
+.feedback-answer summary {
+  min-height: 48px;
+  padding: 11px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.help-topic[open] summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--green-dark);
+}
+
+.help-topic ul {
+  margin: 0;
+  padding: 12px 14px 12px 32px;
+}
+
+.help-topic li + li {
+  margin-top: 8px;
+}
+
+.feedback-text {
+  margin: 0 0 8px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.feedback-reply {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--green-light);
+}
+
+.feedback-reply .feedback-text {
+  margin: 0;
+}
+
+.feedback-answer {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.feedback-answer summary {
+  padding: 11px 0;
+}
+
+.pill.fb-open { background: #ffebee; color: #b71c1c; }
+.pill.fb-doing { background: #fff3e0; color: #bf360c; }
+.pill.fb-done { background: #e8f5e9; color: #1b5e20; }

@@ -1,5 +1,6 @@
 // GAS 上での Deps / Platform の実装。
 import type { Crypto, Db, Deps, PushToken, VoiceWord } from '../core/deps';
+import type { Feedback } from '../core/feedback';
 import type { Notice } from '../core/notify';
 import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from '../core/types';
 import type { Platform } from '../router';
@@ -82,6 +83,7 @@ export function createDb(ss: GoogleAppsScript.Spreadsheet.Spreadsheet): Db {
     voiceWords: new SheetTable<VoiceWord>(ss, SHEETS.voiceWords),
     notices: new SheetTable<Notice>(ss, SHEETS.notices),
     pushTokens: new SheetTable<PushToken>(ss, SHEETS.pushTokens),
+    feedback: new SheetTable<Feedback>(ss, SHEETS.feedback),
   };
 }
 

@@ -1,5 +1,6 @@
 // 処理が外の世界（スプレッドシート、時計、暗号）に触れるときの窓口。
 // GAS上ではGASの実装を、テストではメモリ上の実装を渡す。
+import type { Feedback } from './feedback';
 import type { Notice } from './notify';
 import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from './types';
 
@@ -52,6 +53,7 @@ export interface Db {
   voiceWords: Table<VoiceWord>;
   notices: Table<Notice>;
   pushTokens: Table<PushToken>;
+  feedback: Table<Feedback>;
 }
 
 /**

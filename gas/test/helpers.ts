@@ -53,6 +53,7 @@ export function makeDeps(start = new Date('2026-12-19T09:00:00+09:00')) {
     voiceWords: new MemTable('id'),
     notices: new MemTable('id'),
     pushTokens: new MemTable('fcmToken'),
+    feedback: new MemTable('id'),
   } as unknown as Db & { [K in keyof Db]: MemTable<any> };
   INITIAL_DEPARTMENTS.forEach((d) => db.departments.insert(d));
   INITIAL_SHIPPING_METHODS.forEach((m) => db.shippingMethods.insert(m));

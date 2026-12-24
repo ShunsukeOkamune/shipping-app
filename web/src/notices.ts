@@ -24,10 +24,15 @@ export function noticeLink(active: boolean): HTMLElement {
 }
 
 /** タスクの詳細を開いたら、そのタスクのお知らせを確認済みにする */
-export async function readTaskNotices(taskId: string): Promise<void> {
+export const readTaskNotices = (taskId: string): Promise<void> => read({ taskId });
+
+/** ヘルプの「不具合・要望」を開いたら、そのお知らせを確認済みにする */
+export const readFeedbackNotices = (): Promise<void> => read({ feedback: true });
+
+async function read(target: { taskId: string } | { feedback: true }): Promise<void> {
   if (!unread) return;
   try {
-    setUnread((await call<{ unread: number }>('notices.read', { taskId }, { write: true })).unread);
+    setUnread((await call<{ unread: number }>('notices.read', target, { write: true })).unread);
   } catch {
     // 確認済みにできなくても、次に開いたときに確認済みになる
   }

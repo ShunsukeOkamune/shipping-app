@@ -120,6 +120,13 @@ export const SHEETS = {
     columns: { id: 's', staffId: 's', taskId: 's', kind: 's', title: 's', body: 's', at: 's', readAt: 's' },
     autoCreate: true,
   },
+  // ヘルプから送られた不具合・要望（2026-12-24 追加）
+  feedback: {
+    name: 'Feedback',
+    key: 'id',
+    columns: { id: 's', kind: 's', body: 's', device: 's', staffId: 's', status: 's', reply: 's', createdAt: 's', updatedAt: 's' },
+    autoCreate: true,
+  },
   auditLog: {
     name: 'AuditLog',
     key: 'at',
