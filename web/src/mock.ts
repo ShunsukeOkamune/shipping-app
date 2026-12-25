@@ -3,6 +3,7 @@
 // データはこのブラウザの localStorage に保存される。
 import type { Crypto, Db, Table } from '../../gas/src/core/deps';
 import type { Staff, Task, TaskItem } from '../../gas/src/core/types';
+import type { DocFile, DocStore } from '../../gas/src/core/docs';
 import { hashPin } from '../../gas/src/core/pin';
 import { jstDate } from '../../gas/src/core/workflow';
 import { handle, type Platform } from '../../gas/src/router';
@@ -181,6 +182,58 @@ function seed(): Store {
   };
 }
 
+/** 日本語の入った試験用のPDF（A4縦2ページ＋横1ページ。フォントは埋め込まない） */
+function mockPdf(title: string): string {
+  const hex = (s: string) => Array.from({ length: s.length }, (_, i) => s.charCodeAt(i).toString(16).padStart(4, '0')).join('');
+  const sizes = [[595, 842], [595, 842], [842, 595]];
+  const objs = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    `<</Type/Pages/Count 3/Kids[${sizes.map((_, i) => `${6 + i * 2} 0 R`).join(' ')}]>>`,
+    '<</Type/Font/Subtype/Type0/BaseFont/HeiseiKakuGo-W5/Encoding/UniJIS-UTF16-H/DescendantFonts[4 0 R]>>',
+    '<</Type/Font/Subtype/CIDFontType0/BaseFont/HeiseiKakuGo-W5/CIDSystemInfo<</Registry(Adobe)/Ordering(Japan1)/Supplement 2>>/FontDescriptor 5 0 R/DW 1000>>',
+    '<</Type/FontDescriptor/FontName/HeiseiKakuGo-W5/Flags 4/FontBBox[0 -200 1000 900]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700/StemV 80>>',
+    ...sizes.flatMap(([w, hh], i) => {
+      const s = `0.9 0.96 0.9 rg 30 30 ${w - 60} ${hh - 60} re f 0 g BT /F1 34 Tf 60 ${hh - 110} Td <${hex(`${title} ${i + 1}ページ`)}> Tj 0 -60 Td /F1 20 Tf <${hex('みかん 5kg 袋詰め 企画一覧')}> Tj ET`;
+      return [`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${hh}]/Resources<</Font<</F1 3 0 R>>>>/Contents ${7 + i * 2} 0 R>>`, `<</Length ${s.length}>>\nstream\n${s}\nendstream`];
+    }),
+  ];
+  let out = '%PDF-1.4\n';
+  const at = objs.map((o, i) => {
+    const p = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return p;
+  });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+  return btoa(out);
+}
+
+const doc = (id: string, name: string, folder: string, kind: DocFile['kind'] = 'pdf'): DocFile => ({ id, name, folder, kind, size: 1000, updatedAt: '2026-12-20T03:00:00.000Z' });
+const mockDocs: DocStore = {
+  list: () => [
+    doc('d1', '温州みかん 5kg箱.pdf', '商品チラシ'),
+    doc('d2', 'ゆず果汁.pdf', '商品チラシ'),
+    doc('d3', '売場の写真.png', '商品チラシ', 'image'),
+    doc('d4', '袋詰めみかん 企画一覧（2027年1月）', '企画一覧表'),
+    doc('d5', '卸価格表.pdf', 'スマホだけ'),
+    doc('d6', '古い企画表.xlsx', '企画一覧表', 'other'),
+    doc('d7', '壊れたファイル.pdf', ''),
+  ],
+  read(f) {
+    if (f.id === 'd7') return { mime: 'application/pdf', base64: btoa('broken') };
+    if (f.kind !== 'image') return { mime: 'application/pdf', base64: mockPdf(f.name.replace(/\.pdf$/, '')) };
+    const c = document.createElement('canvas');
+    c.width = 1200;
+    c.height = 800;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#f5a623';
+    g.fillRect(0, 0, 1200, 800);
+    g.fillStyle = '#fff';
+    g.fillRect(100, 100, 1000, 600);
+    return { mime: 'image/png', base64: c.toDataURL('image/png').split(',')[1] };
+  },
+};
+
 function loadStore(): Store {
   const raw = localStorage.getItem(KEY);
   if (raw) {
@@ -206,7 +259,7 @@ export async function mockHandle(body: string): Promise<any> {
   for (const k of Object.keys(KEYS) as (keyof Db)[]) {
     tables[k] = new MemTable(store[k] ?? [], KEYS[k] as never);
   }
-  const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn, outbox: [], push: MOCK_PUSH };
+  const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn, outbox: [], push: MOCK_PUSH, docs: mockDocs };
   const res = handle(body, deps, platform, console.error);
   const next = {} as Store;
   for (const k of Object.keys(tables) as (keyof Db)[]) next[k] = tables[k].rows;

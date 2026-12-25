@@ -3,6 +3,8 @@
 import { NS } from '../ns';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call, setToken } from '../api';
+import { clearCache } from '../cache';
+import { forgetDocs } from '../docs';
 import { isDragging, sortable } from '../reorder';
 import { deptName, loadMasters, state } from '../state';
 import {
@@ -32,6 +34,8 @@ import {
   type TaskView,
 } from '../tasks';
 import { confirmDialog, h, mount } from '../ui';
+import { docList } from './docs';
+import { openDocViewer } from './docViewer';
 
 const DEVICE_KEY = `${NS}monitorDevice`;
 const REFRESH_MS = 60_000;
@@ -85,6 +89,8 @@ async function pair(root: HTMLElement, key: string): Promise<boolean> {
 
 function unpair() {
   localStorage.removeItem(DEVICE_KEY);
+  clearCache();
+  forgetDocs();
   setToken('');
   location.hash = '#/login';
   location.reload();
@@ -114,9 +120,9 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   // 履歴の絞り込み（期間とキーワード）。履歴を開いているときだけ出す
   const tools = h('div', { class: 'mon-tools' });
 
-  // 表示する画面：本日・これからの予定・履歴（モニター端末のまま、自分の部門の分だけ見られる）
-  type View = 'today' | 'open' | 'closed';
-  const VIEW_LABELS: Record<View, string> = { today: '本日', open: 'これからの予定', closed: '履歴' };
+  // 表示する画面：本日・これからの予定・履歴（モニター端末のまま、自分の部門の分だけ見られる）と、資料
+  type View = 'today' | 'open' | 'closed' | 'docs';
+  const VIEW_LABELS: Record<View, string> = { today: '本日', open: 'これからの予定', closed: '履歴', docs: '資料' };
   let view: View = 'today';
   const tabs = (Object.keys(VIEW_LABELS) as View[]).map(
     (v) =>
@@ -246,20 +252,35 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   let loadSeq = 0;
   let current: TaskList | null = null;
 
+  let closeDoc = () => {};
+  function showDocs() {
+    loadSeq++; // 読み込み途中のタスクの一覧で上書きしない
+    docList(list, (f) => {
+      closeDoc();
+      closeDoc = openDocViewer(root, f, () => closeDoc());
+    });
+    status.textContent = '資料を表示中';
+    status.classList.remove('error');
+  }
+
   function switchView(v: View) {
+    closeDoc();
     if (v === view) return;
     view = v;
     markTabs();
     touchIdle();
     mount(tools, v === 'closed' ? histForm : null);
     current = null;
-    mount(list, h('p', { class: 'mon-empty' }, '読み込み中…'));
+    list.classList.toggle('docs', v === 'docs');
+    colsBtn.hidden = v === 'docs';
     loading = false;
+    if (v === 'docs') return showDocs();
+    mount(list, h('p', { class: 'mon-empty' }, '読み込み中…'));
     void load();
   }
 
   async function load() {
-    if (loading) return;
+    if (loading || view === 'docs') return;
     loading = true;
     const seq = ++loadSeq;
     const v = view;
@@ -434,13 +455,14 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   const clockId = window.setInterval(tick, 10_000);
   // 本日・これからの予定は60秒ごとに読み直す（履歴は探したときだけ）
   const refreshId = window.setInterval(() => {
-    if (view !== 'closed') void load();
+    if (view !== 'closed' && view !== 'docs') void load();
   }, REFRESH_MS);
   await load();
   return () => {
     clearInterval(clockId);
     clearInterval(refreshId);
     clearTimeout(idleTimer);
+    closeDoc();
     document.body.classList.remove('monitor-mode');
   };
 }

@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node scripts/copy-pdfjs.mjs && vite",
+    "build": "node scripts/copy-pdfjs.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/make-icons.mjs"
@@ -14,6 +14,7 @@
     "vite": "^6.0.0"
   },
   "dependencies": {
-    "firebase": "^13.5.1"
+    "firebase": "^13.5.1",
+    "pdfjs-dist": "^4.10.38"
   }
 }

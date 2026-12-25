@@ -21,6 +21,8 @@ export const PROP = {
   FCM_SERVICE_ACCOUNT: 'FCM_SERVICE_ACCOUNT',
   FCM_WEB_CONFIG: 'FCM_WEB_CONFIG',
   FCM_VAPID_KEY: 'FCM_VAPID_KEY',
+  /** 資料フォルダ（Googleドライブ）の番号。setupDocs() が入れる */
+  DOCS_FOLDER_ID: 'DOCS_FOLDER_ID',
 } as const;
 
 export function props(): GoogleAppsScript.Properties.Properties {

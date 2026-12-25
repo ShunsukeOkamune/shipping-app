@@ -1,5 +1,6 @@
 // 処理が外の世界（スプレッドシート、時計、暗号）に触れるときの窓口。
 // GAS上ではGASの実装を、テストではメモリ上の実装を渡す。
+import type { DocStore } from './docs';
 import type { Feedback } from './feedback';
 import type { Notice } from './notify';
 import type { AuditEntry, Department, Device, Session, ShippingMethod, Staff, Task, TaskItem } from './types';
@@ -88,6 +89,8 @@ export interface Deps {
   outbox?: Notice[];
   /** 通知の設定。Firebaseの準備ができていなければ null */
   push?: PushConfig | null;
+  /** 資料フォルダ。準備ができていなければ null */
+  docs?: DocStore | null;
   /** 管理者向けのログ。顧客の住所・電話番号は渡さないこと */
   log?: (message: string) => void;
 }

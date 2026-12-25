@@ -51,7 +51,7 @@ export function enablePullToRefresh(force = false): void {
     'touchstart',
     (e) => {
       // いちばん上にいるとき、指1本、確認の画面が出ていないときだけ
-      if (e.touches.length !== 1 || window.scrollY > 0 || document.querySelector('.overlay')) return;
+      if (e.touches.length !== 1 || window.scrollY > 0 || document.querySelector('.overlay, .doc-viewer')) return;
       startY = e.touches[0].clientY;
       startX = e.touches[0].clientX;
       pulling = true;

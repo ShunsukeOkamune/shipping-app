@@ -34,6 +34,7 @@ import { confirmDialog, h, mount, toast } from './ui';
 import { notifyChanged } from './tasks';
 import { renderAdmin } from './views/admin';
 import { renderDetail } from './views/detail';
+import { renderDocs } from './views/docs';
 import { renderHelp } from './views/help';
 import { renderHistory } from './views/history';
 import { renderList } from './views/list';
@@ -69,7 +70,7 @@ async function logout() {
   navigate('#/login');
 }
 
-/** 上の帯（アプリ名・お知らせ・設定・ヘルプ・ログアウト）と、下のタブ（本日・一覧・登録・履歴） */
+/** 上の帯（アプリ名・お知らせ・設定・ヘルプ・ログアウト）と、下のタブ（本日・一覧・登録・履歴・資料） */
 function shell(active: string): HTMLElement {
   const me = state.me!;
   const main = h('main', { id: 'main' });
@@ -102,6 +103,7 @@ function shell(active: string): HTMLElement {
       tab('#/list', '一覧', '☰'),
       tab('#/new', '登録', '＋'),
       tab('#/history', '履歴', '⏱'),
+      tab('#/docs', '資料', '📄'),
     ),
   );
   return main;
@@ -173,6 +175,9 @@ async function route(): Promise<void> {
     case 'notices':
       renderNotices(shell('#/notices'));
       return;
+    case 'docs':
+      cleanup = renderDocs(shell('#/docs'), id);
+      return;
     case 'help':
       renderHelp(shell('#/help'), id === 'report');
       return;
@@ -210,7 +215,7 @@ async function start() {
       saveMe(me.value.staff);
     }
     // 入力中の画面は作り直さない（書きかけが消えるため）
-    if (changed && !/^#\/(new|help|task\/[^/]+\/edit)/.test(location.hash)) void route();
+    if (changed && !/^#\/(new|help|docs|task\/[^/]+\/edit)/.test(location.hash)) void route();
     void syncPush();
   }
 }

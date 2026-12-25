@@ -10,6 +10,9 @@ gas/.clasp.dev.json
 gas/.clasp.prod.json
 .clasprc.json
 
+# PDF表示用の部品（web/scripts/copy-pdfjs.mjs が写す）
+web/public/pdfjs/
+
 # 画面のローカル設定（APIのURLなど）
 web/.env.local
 web/.env.*.local

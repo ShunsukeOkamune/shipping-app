@@ -1,6 +1,7 @@
 // ログイン中の担当者と、画面の候補を覚えておく。
 import { NS } from './ns';
 import { call, type Masters, type StaffPublic } from './api';
+import { forgetDocs } from './docs';
 import { clearCache, getCached, removeCached, setCached } from './cache';
 
 export const state: { me: StaffPublic | null; masters: Masters | null } = {
@@ -12,7 +13,10 @@ const ME_KEY = `${NS}me`;
 
 export function saveMe(me: StaffPublic | null): void {
   // 別の人になった・ログアウトしたときは、前の人の読み込み結果を消す
-  if (!me || (state.me && state.me.id !== me.id)) clearCache();
+  if (!me || (state.me && state.me.id !== me.id)) {
+    clearCache();
+    forgetDocs();
+  }
   state.me = me;
   if (me) localStorage.setItem(ME_KEY, JSON.stringify(me));
   else localStorage.removeItem(ME_KEY);

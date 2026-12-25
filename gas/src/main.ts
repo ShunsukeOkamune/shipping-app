@@ -1,5 +1,6 @@
 // GAS の入口。Webアプリとして公開し、画面（PWA）からの POST を受ける。
 import { createCalendarHooks } from './gas/calendar';
+import { createDocStore, setupDocs } from './gas/docs';
 import { createDeps, gasPlatform } from './gas/platform';
 import { checkPush, pushConfig, sendPush } from './gas/push';
 import {
@@ -27,6 +28,7 @@ export const GLOBALS = [
   'setupCalendar',
   'resyncCalendar',
   'checkPush',
+  'setupDocs',
 ];
 
 function json(obj: unknown): GoogleAppsScript.Content.TextOutput {
@@ -47,6 +49,7 @@ export function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Cont
     deps.hooks = createCalendarHooks(deps.db);
     deps.outbox = [];
     deps.push = pushConfig();
+    deps.docs = createDocStore();
   } catch (err) {
     console.error(err);
     return json({ ok: false, error: { code: 'SERVER_ERROR', message: 'サーバーの設定が終わっていません。管理者に連絡してください' } });
@@ -62,4 +65,4 @@ export function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Cont
   return json(res);
 }
 
-export { setup, initProperties, createFirstAdmin, resetAdminPin, backupSpreadsheet, installTriggers, setupCalendar, resyncCalendar, checkPush };
+export { setup, initProperties, createFirstAdmin, resetAdminPin, backupSpreadsheet, installTriggers, setupCalendar, resyncCalendar, checkPush, setupDocs };
