@@ -10,6 +10,8 @@ export interface DueLike {
   deliveryDate: string;
   shippingMethod: string;
   deliveryTime: string;
+  /** 業務タスクの「何時から」 */
+  startTime?: string;
 }
 
 /** 期限まで残りこの時間を切ったら、カードを赤くする */
@@ -22,12 +24,20 @@ export function usesClockTime(type: TaskType, method: string): boolean {
 
 /**
  * 期限の日時（日本時間の YYYY-MM-DDTHH:MM）。時刻か日付が決まっていなければ空。
- * 引取・配達は納品日（なければ出荷予定日）、業務タスクは予定日の時刻
+ * 引取・配達は納品日（なければ出荷予定日）、業務タスクは予定日の時刻。
+ * 業務タスクに「何時から」があれば、始める時刻で見る（始めるのに間に合うように。2026-12-26）
  */
 export function dueAt(t: DueLike): string {
-  if (!usesClockTime(t.type, t.shippingMethod) || !isClockTime(t.deliveryTime)) return '';
+  const time = (t.type === 'work' && t.startTime) || t.deliveryTime;
+  if (!usesClockTime(t.type, t.shippingMethod) || !isClockTime(time)) return '';
   const day = t.type !== 'work' && isDateString(t.deliveryDate) ? t.deliveryDate : t.shipDate;
-  return isDateString(day) ? `${day}T${t.deliveryTime}` : '';
+  return isDateString(day) ? `${day}T${time}` : '';
+}
+
+/** 業務タスクの時間の書き方：「15:00まで」「13:00から」「13:00〜15:00」。なければ空 */
+export function workTimeText(t: { startTime?: string; deliveryTime: string }): string {
+  if (t.startTime) return t.deliveryTime ? `${t.startTime}〜${t.deliveryTime}` : `${t.startTime}から`;
+  return t.deliveryTime ? `${t.deliveryTime}まで` : '';
 }
 
 /** 期限まで4時間を切っているか（過ぎたものも含む） */

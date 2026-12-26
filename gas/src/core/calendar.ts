@@ -1,4 +1,5 @@
 // 部門ごとの共有カレンダー（果樹・山林・緑化）に載せる予定の中身を決める。GASに依存しない（docs/handoff.md 9章、docs/notes.md）。
+import { workTimeText } from './due';
 import type { Task, TaskItem } from './types';
 import { deliveryText } from './shipping';
 import { draftDate, isClosed, isDateString, STATUS_LABELS } from './workflow';
@@ -94,7 +95,7 @@ export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): Eve
     const name = task.shippingMethod ? ctx.shippingMethodName(task.shippingMethod) || task.shippingMethod : '';
     lines.push(`出荷方法：${deliveryText(task, name)}`);
   }
-  if (task.type === 'work' && task.deliveryTime) lines.push(`時間：${task.deliveryTime}`);
+  if (task.type === 'work' && workTimeText(task)) lines.push(`時間：${workTimeText(task)}`);
   if (items.length) {
     lines.push('品目：');
     for (const i of items) lines.push(`・${itemLongText(i)}`);

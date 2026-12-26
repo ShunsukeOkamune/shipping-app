@@ -29,8 +29,9 @@ import {
   fmtDate,
 } from '../tasks';
 import { confirmDialog, h, mount, toast } from '../ui';
-import { resolveTime, type VoiceItem, type VoiceResult } from '../../../gas/src/core/voice';
-import { learnNames, voiceInput } from './voiceInput';
+import { workTimeText } from '../../../gas/src/core/due';
+import { resolveTime, resolveWorkTime, type VoiceItem, type VoiceResult } from '../../../gas/src/core/voice';
+import { learnNames, voiceInput, type VoiceTimeValue } from './voiceInput';
 
 const TYPE_HELP: Record<TaskType, string> = {
   order: '卸先など、納品書が必要な注文（店舗の客注発送は含めない）',
@@ -217,11 +218,17 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   });
 
   let time = v.deliveryTime ?? '';
+  /** 業務タスクの「何時から」。fromMode は「何時から」のボタンを選んでいるか */
+  let startTime = shipping ? '' : (v.startTime ?? '');
+  let fromMode = !!startTime;
   const timeBox = h('div', {});
   function drawTime() {
     const m = method.value;
-    // 業務タスクは、引取・配達と同じ選び方で期限の時刻を入れる
-    const kind = shipping ? timeKind(m) : 'free';
+    if (!shipping) {
+      drawWorkTime();
+      return;
+    }
+    const kind = timeKind(m);
     if (kind === 'none') {
       mount(timeBox);
       return;
@@ -241,13 +248,20 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     // 引取・配達：時と分をボタンで選ぶ（2026-12-21 岡宗さんの指示）
     // スマホの時計の画面は文字を大きくすると枠からはみ出し、一覧から選ぶ形は上下にスワイプが要るため、
     // よく使う時刻をボタンで全部見せる。それ以外は「ほか」から選ぶ
-    if (!/^\d{2}:\d{2}$/.test(time)) time = '';
-    let [hh, mm] = time ? time.split(':') : ['', '00'];
+    mount(
+      timeBox,
+      h('div', { class: 'field' }, h('span', { class: 'field-label' }, '時間指定'), clockPicker(/^\d{2}:\d{2}$/.test(time) ? time : '', (x) => (time = x))),
+    );
+  }
+
+  /** 時と分をボタンで選ぶ。選ぶたびに set に渡す（時が「なし」なら空） */
+  function clockPicker(value: string, set: (v: string) => void): HTMLElement {
+    let [hh, mm] = value ? value.split(':') : ['', '00'];
     const pad = (n: number) => String(n).padStart(2, '0');
     const hourBox = h('div', { class: 'chips' });
     const minuteBox = h('div', { class: 'chips' });
     const drawPicker = () => {
-      time = hh ? `${hh}:${mm}` : '';
+      set(hh ? `${hh}:${mm}` : '');
       mount(
         hourBox,
         ...chipGroup(
@@ -278,15 +292,49 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       );
     };
     drawPicker();
+    return h('div', {}, hourBox, minuteBox);
+  }
+
+  /**
+   * 業務タスクの時間（2026-12-26 岡宗さんの指示）。最初は「何時まで」。
+   * 「何時から」を選ぶと、その下に「何時まで」も出る（終わりは「なし」でもよい）
+   */
+  function drawWorkTime() {
+    const mode = (from: boolean, label: string) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `chip${from === fromMode ? ' on' : ''}`,
+          'aria-pressed': from === fromMode ? 'true' : 'false',
+          onclick: () => {
+            if (from === fromMode) return;
+            fromMode = from;
+            // 選んであった時刻は、切り替えた先の欄に移す
+            if (from) [startTime, time] = [time, ''];
+            else [startTime, time] = ['', time || startTime];
+            drawWorkTime();
+          },
+        },
+        label,
+      );
+    const end = clockPicker(time, (x) => (time = x));
     mount(
       timeBox,
       h(
         'div',
         { class: 'field' },
-        h('span', { class: 'field-label' }, shipping ? '時間指定' : '時間'),
-        hourBox,
-        minuteBox,
-        shipping ? null : h('small', { class: 'muted' }, 'この時刻までに終わらせるもの。入れると、早い順に上に並びます'),
+        h('span', { class: 'field-label' }, '時間'),
+        h('div', { class: 'chips' }, mode(false, '何時まで'), mode(true, '何時から')),
+        ...(fromMode
+          ? [
+              h('span', { class: 'field-label sub' }, '何時から'),
+              clockPicker(startTime, (x) => (startTime = x)),
+              h('span', { class: 'field-label sub' }, '何時まで（なしでもよい）'),
+              end,
+              h('small', { class: 'muted' }, '始める時刻の早い順に、上に並びます'),
+            ]
+          : [end, h('small', { class: 'muted' }, 'この時刻までに終わらせるもの。入れると、早い順に上に並びます')]),
       ),
     );
   }
@@ -490,6 +538,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       });
     } else {
       payload.deliveryTime = time;
+      payload.startTime = fromMode ? startTime : '';
       payload.visibility = visibility;
       if (visibility === 'self') payload.assignees = [task?.createdBy ?? me.id];
     }
@@ -525,6 +574,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         if (s && !(Number(s) >= 0)) return `品目${i + 1}行目の${label}は0以上の数で入れてください`;
       }
     }
+    if (p.startTime && p.deliveryTime && String(p.deliveryTime) <= String(p.startTime)) return '「何時まで」は「何時から」より後の時刻にしてください';
     const link = String(p.sourceLink ?? '').trim();
     if (link && !/^https:\/\//.test(link)) return '元資料のリンクは https:// で始まるURLにしてください';
     return '';
@@ -662,12 +712,18 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       delete result.deliveryDate;
       problems.push('納品日（出荷予定日が未定のため）');
     }
-    let voiceTime = '';
+    let voiceTime: VoiceTimeValue | null = null;
     if (r.time) {
       const next = masters?.departments.find((d) => d.id === r.department)?.defaultShippingMethod;
       const m = r.method ?? (r.department && !methodTouched ? next ?? '' : method.value);
-      voiceTime = resolveTime(r.time, shipping ? m : 'pickup'); // 業務タスクは引取と同じく時刻だけ
-      if (!voiceTime) problems.push(`時間指定「${r.time.text}」（${shipping ? 'この出荷方法では選べない時間' : '「15時」のように1つの時刻で話してください'}）`);
+      if (shipping) {
+        const x = resolveTime(r.time, m);
+        if (x) voiceTime = { name: '時間指定', label: x === 'AM' ? '午前中' : x, startTime: '', deliveryTime: x };
+      } else {
+        const x = resolveWorkTime(r.time);
+        if (x) voiceTime = { name: '時間', label: workTimeText(x), ...x };
+      }
+      if (!voiceTime) problems.push(`時間指定「${r.time.text}」（${shipping ? 'この出荷方法では選べない時間' : '「15時まで」「13時から」「13時から15時まで」のように話してください'}）`);
     }
     return { result, time: voiceTime, problems };
   }
@@ -675,7 +731,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   /** 音声で入れた名前。登録のときに、話した言葉と比べて違っていれば覚える */
   const heard = new Map<object, { kind: 'name' | 'item'; heard: string; now: () => string }>();
 
-  function applyVoice(r: VoiceResult, voiceTime: string, problems: string[], spoken: VoiceResult) {
+  function applyVoice(r: VoiceResult, voiceTime: VoiceTimeValue | null, problems: string[], spoken: VoiceResult) {
     const change = (el: HTMLElement) => el.dispatchEvent(new Event('change', { bubbles: true }));
     const filled: string[] = [];
     // 部門 → 出荷方法 → 出荷予定日 → 納品日 の順に入れる（前のものが、あとの初期値を変えるため）
@@ -717,7 +773,9 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       filled.push('納品日');
     }
     if (voiceTime) {
-      time = voiceTime;
+      time = voiceTime.deliveryTime;
+      startTime = voiceTime.startTime;
+      fromMode = !!startTime;
       drawTime();
       filled.push(shipping ? '時間指定' : '時間');
     }

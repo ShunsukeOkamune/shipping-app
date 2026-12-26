@@ -8,14 +8,22 @@ import { listen, speechAvailable, speechFailedBefore, type Listening } from '../
 import type { TaskView } from '../tasks';
 import { h, mount } from '../ui';
 
+/** 話した時間を、入力欄に入れる形にしたもの */
+export interface VoiceTimeValue {
+  name: string;
+  label: string;
+  startTime: string;
+  deliveryTime: string;
+}
+
 export interface VoiceHost {
   context: () => VoiceContext;
   headLabel: string;
   shipDateLabel: string;
   /** 今の画面の状態では入れられないもの（時間指定が出荷方法に合わないなど）を取り除き、その説明を返す */
-  check: (r: VoiceResult) => { result: VoiceResult; time: string; problems: string[] };
+  check: (r: VoiceResult) => { result: VoiceResult; time: VoiceTimeValue | null; problems: string[] };
   /** spoken は話したままの名前（r は直したあと） */
-  apply: (r: VoiceResult, time: string, problems: string[], spoken: VoiceResult) => void;
+  apply: (r: VoiceResult, time: VoiceTimeValue | null, problems: string[], spoken: VoiceResult) => void;
 }
 
 type Kind = 'name' | 'item';
@@ -179,7 +187,7 @@ export function voiceInput(host: VoiceHost): { button: HTMLButtonElement; panel:
     if (spoken.method !== undefined) lines.push(choice('method', spoken.method, r.method!, '出荷方法', ctx.methods, true));
     date('shipDate', host.shipDateLabel);
     date('deliveryDate', '納品日');
-    if (time) lines.push(row('時間指定', h('strong', {}, time === 'AM' ? '午前中' : time)));
+    if (time) lines.push(row(time.name, h('strong', {}, time.label)));
     spoken.items.forEach((i, k) => {
       const now = r.items[k];
       const cell = (key: 'packSize' | 'unit' | 'quantity' | 'packageCount' | 'spare', label: string) =>

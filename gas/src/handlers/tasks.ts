@@ -154,11 +154,21 @@ function visibility(v: unknown, keep: Visibility): Visibility {
   return v;
 }
 
-/** 業務タスクの時間（その日の何時までか）。空でもよい */
+/** 業務タスクの時間（その日の何時まで・何時から）。空でもよい */
 function workTime(v: unknown): string {
   const s = str(v, '時間', 10);
   if (s && !isClockTime(s)) throw new AppError('VALIDATION', '時間は 14:30 のように24時間の形で入れてください');
   return s;
+}
+
+/** 業務タスクの「何時から」と「何時まで」。「何時から」を送ってこない古い画面からの変更では、今の値のままにする */
+function workTimes(start: unknown, end: unknown, keepStart: string): { startTime: string; deliveryTime: string } {
+  const startTime = start === undefined ? keepStart : workTime(start);
+  const deliveryTime = workTime(end);
+  if (startTime && deliveryTime && deliveryTime <= startTime) {
+    throw new AppError('VALIDATION', '「何時まで」は「何時から」より後の時刻にしてください');
+  }
+  return { startTime, deliveryTime };
 }
 
 /** 時間指定。出荷方法で選べるものが変わる（core/shipping.ts）。時間指定のない方法なら空にする */
@@ -176,7 +186,7 @@ function deliveryTime(v: unknown, method: string): string {
  * 受注・社内注文は同じ項目（2026-12-21 岡宗さんの指示）。必須は「注文主または件名」と品目で、出荷予定日は「未定」にできない。
  * 仮登録（draft）は「注文主または件名」だけ必須で、出荷予定日・品目は未定でよい。
  */
-function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = [], draft = false, keepVisibility: Visibility = '') {
+function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = [], draft = false, keepVisibility: Visibility = '', keepStart = '') {
   const shipping = type !== 'work';
   if (shipping && !draft && !p.shipDate) {
     throw new AppError('VALIDATION', '出荷予定日を入れてください（決まっていないときは「仮登録」にしてください）');
@@ -194,7 +204,7 @@ function fields(deps: Deps, type: TaskType, p: Input, keepAssignees: string[] = 
     // 出荷予定日が未定なら、納品日も未定
     deliveryDate: shipping && shipDate ? date(p.deliveryDate, '納品日') : '',
     shippingMethod: method,
-    deliveryTime: shipping ? deliveryTime(p.deliveryTime, method) : workTime(p.deliveryTime),
+    ...(shipping ? { startTime: '', deliveryTime: deliveryTime(p.deliveryTime, method) } : workTimes(p.startTime, p.deliveryTime, keepStart)),
     channel: shipping ? channel(p.channel) : '',
     sourceLink: shipping ? link(p.sourceLink) : '',
     assignees: assignees(deps, p.assignees, keepAssignees),
@@ -219,7 +229,7 @@ function nextTaskId(deps: Deps): string {
 
 /** 以前の状態名で保存された行も、今の状態名で扱う。共有範囲の列がないころの行は「全員」 */
 function norm(t: Task): Task {
-  return { ...t, status: normalizeStatus(t.status), visibility: isVisibility(t.visibility) ? t.visibility : '' };
+  return { ...t, status: normalizeStatus(t.status), visibility: isVisibility(t.visibility) ? t.visibility : '', startTime: t.startTime || '' };
 }
 
 /** 見られないタスクは「見つかりません」にする（あることも知らせない） */
@@ -339,7 +349,7 @@ export function updateTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   // 仮登録は、register: true で本登録（未着手）にする。そのときは本登録と同じ確認をする
   const register = task.status === 'draft' && p.register === true;
   const draft = task.status === 'draft' && !register;
-  const f = fields(deps, task.type, p, task.assignees, draft, task.visibility);
+  const f = fields(deps, task.type, p, task.assignees, draft, task.visibility, task.startTime);
   // 自分に見えなくなる切り替えは止める（ほかの人が登録したタスクを、担当でない人が隠してしまわないように）
   if (f.visibility === 'self') f.assignees = [task.createdBy];
   if (f.visibility !== task.visibility && !canSee({ ...task, ...f }, ctx.staff)) {

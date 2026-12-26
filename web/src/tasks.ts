@@ -3,7 +3,7 @@ import { NS } from './ns';
 import { itemShortText } from '../../gas/src/core/calendar';
 import { circled, deliveryParts, deliveryText, md } from '../../gas/src/core/shipping';
 import { COMMON_DEPARTMENT, type TaskItem, type TaskStatus, type TaskType, type Visibility } from '../../gas/src/core/types';
-import { byOrder, isDueSoon } from '../../gas/src/core/due';
+import { byOrder, isDueSoon, workTimeText } from '../../gas/src/core/due';
 import {
   canCancel,
   draftDate,
@@ -37,6 +37,8 @@ export interface TaskView {
   shipToName: string;
   shippingMethod: string;
   deliveryTime: string;
+  /** 業務タスクの「何時から」 */
+  startTime?: string;
   /** private は「関係者だけ」、self は「自分だけ」 */
   visibility?: Visibility;
   sortKey: number;
@@ -401,14 +403,19 @@ const methodLabel = (t: TaskView) => (t.shippingMethod ? methodName(t.shippingMe
 /** 出荷方法（納品日・時間指定）か、業務タスクの時間。品目の上に、注文主と同じ大きさで出す（2026-12-23 岡宗さんの指示） */
 export function shippingLine(t: TaskView, cls: string): HTMLElement | null {
   if (t.type !== 'work') return h('p', { class: cls }, deliveryText(t, methodLabel(t)));
-  return t.deliveryTime ? h('p', { class: cls }, `${t.deliveryTime}まで`) : null;
+  const time = workTimeText(t);
+  return time ? h('p', { class: cls }, time) : null;
 }
 
 /** 現場モニターのカード中央に大きく出す、出荷方法・日付・時間。上の段に方法と日付、下の段に時間（なければ日付） */
 export function whenBlock(t: TaskView): HTMLElement | null {
   const work = t.type === 'work';
-  if (work && !t.deliveryTime) return null;
-  const p = work ? { date: md(t.shipDate), time: t.deliveryTime, mark: 'まで' } : deliveryParts(t);
+  if (work && !workTimeText(t)) return null;
+  // 「何時から何時まで」は長いので、少し小さい字で1行に収める
+  const range = work && !!t.startTime && !!t.deliveryTime;
+  const p = work
+    ? { date: md(t.shipDate), time: range ? workTimeText(t) : t.startTime || t.deliveryTime, mark: range ? '' : t.startTime ? 'から' : 'まで' }
+    : deliveryParts(t);
   const method = work ? '' : methodLabel(t) || '未定';
   const main = p.time || p.date;
   const sub = [method, p.time ? p.date : ''].filter(Boolean).join(' ');
@@ -416,7 +423,7 @@ export function whenBlock(t: TaskView): HTMLElement | null {
     'div',
     { class: 'mon-when' },
     sub ? h('span', { class: 'mon-when-sub' }, sub) : null,
-    main ? h('strong', { class: 'mon-when-main' }, main, p.mark ? h('small', {}, p.mark) : null) : null,
+    main ? h('strong', { class: `mon-when-main${range ? ' range' : ''}` }, main, p.mark ? h('small', {}, p.mark) : null) : null,
   );
 }
 

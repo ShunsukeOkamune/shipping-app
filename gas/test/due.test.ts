@@ -1,8 +1,8 @@
 // 時刻のあるもの（引取・配達・業務タスク）の並び順と「4時間を切った」の判定（2026-12-23 岡宗さんの指示）。
 import { beforeEach, describe, expect, it } from 'vitest';
-import { byOrder, dueAt, isDueSoon } from '../src/core/due';
+import { byOrder, dueAt, isDueSoon, workTimeText } from '../src/core/due';
 import { eventSpec } from '../src/core/calendar';
-import { parseVoice } from '../src/core/voice';
+import { parseVoice, resolveWorkTime } from '../src/core/voice';
 import { createStaff } from '../src/handlers/admin';
 import { handle } from '../src/router';
 import { makeDeps, makePlatform } from './helpers';
@@ -64,8 +64,33 @@ describe('業務タスクの時間', () => {
     expect(b.deliveryTime).toBe('14:30');
     expect(call('tasks.list', { scope: 'open' }).data.tasks.map((x: any) => x.id)).toEqual([b.id, a.id]);
     const spec = eventSpec(b, [], { departmentName: String, shippingMethodName: String, staffName: String, appUrl: '' });
-    expect(spec?.description).toContain('時間：14:30');
+    expect(spec?.description).toContain('時間：14:30まで');
     expect(call('tasks.update', { ...b, deliveryTime: '' }).data.deliveryTime).toBe('');
+  });
+
+  it('「何時から」と「何時まで」を保存し、始める時刻で並べる', () => {
+    const until = call('tasks.create', { ...work, deliveryTime: '14:00' }).data;
+    const from = call('tasks.create', { ...work, startTime: '15:00' }).data;
+    const both = call('tasks.create', { ...work, startTime: '13:00', deliveryTime: '16:00' }).data;
+    expect(until.startTime).toBe('');
+    expect([until, from, both].map(workTimeText)).toEqual(['14:00まで', '15:00から', '13:00〜16:00']);
+    expect(call('tasks.list', { scope: 'open' }).data.tasks.map((x: any) => x.id)).toEqual([both.id, until.id, from.id]);
+    expect(isDueSoon(both, new Date('2026-12-19T09:01:00+09:00'))).toBe(true);
+    expect(isDueSoon(both, new Date('2026-12-19T08:59:00+09:00'))).toBe(false);
+    const spec = eventSpec(both, [], { departmentName: String, shippingMethodName: String, staffName: String, appUrl: '' });
+    expect(spec?.description).toContain('時間：13:00〜16:00');
+  });
+
+  it('終わりが始まりより前なら保存しない。古い画面からの変更では「何時から」を残す', () => {
+    for (const deliveryTime of ['12:00', '13:00']) {
+      expect(call('tasks.create', { ...work, startTime: '13:00', deliveryTime }).error.message).toContain('何時まで');
+    }
+    expect(call('tasks.create', { ...work, startTime: '13時' }).ok).toBe(false);
+    const a = call('tasks.create', { ...work, startTime: '13:00', deliveryTime: '16:00' }).data;
+    const { startTime: _s, ...old } = a;
+    const b = call('tasks.update', { ...old, title: '剪定2' }).data;
+    expect(b.startTime).toBe('13:00');
+    expect(call('tasks.update', { ...b, startTime: '', deliveryTime: '16:00' }).data.startTime).toBe('');
   });
 
   it('時刻でないものは保存しない', () => {
@@ -76,5 +101,14 @@ describe('業務タスクの時間', () => {
   it('音声でも時間を読む', () => {
     const r = parseVoice('件名は剪定、時間は15時', { today: '2026-12-19', shipping: false, departments: [], methods: [], staff: [], channels: [] } as never);
     expect(r.time?.from).toBe('15:00');
+    const t = (s: string) => {
+      const x = parseVoice(`件名は剪定、時間は${s}`, { today: '2026-12-19', shipping: false, departments: [], methods: [], staff: [], channels: [] } as never);
+      return x.time ? resolveWorkTime(x.time) : null;
+    };
+    expect(t('15時')).toEqual({ startTime: '', deliveryTime: '15:00' });
+    expect(t('15時まで')).toEqual({ startTime: '', deliveryTime: '15:00' });
+    expect(t('13時から')).toEqual({ startTime: '13:00', deliveryTime: '' });
+    expect(t('13時半から15時まで')).toEqual({ startTime: '13:30', deliveryTime: '15:00' });
+    expect(t('午前中')).toBeNull();
   });
 });

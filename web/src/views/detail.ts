@@ -1,5 +1,6 @@
 ﻿// 詳細：全項目、明細、状態の変更（横並びボタン・キャンセル・キャンセルの取り消し）、変更履歴。
 // 前回開いたときの内容をすぐ表示し、裏で最新に読み直す。
+import { workTimeText } from '../../../gas/src/core/due';
 import { deliveryText } from '../../../gas/src/core/shipping';
 import type { Visibility } from '../../../gas/src/core/types';
 import { finalStatus, normalizeStatus } from '../../../gas/src/core/workflow';
@@ -58,7 +59,8 @@ const FIELD_LABELS: Record<string, string> = {
   orderDate: '受注日',
   deliveryDate: '納品日',
   shippingMethod: '出荷方法',
-  deliveryTime: '時間指定',
+  startTime: '何時から',
+  deliveryTime: '時間指定・何時まで',
   channel: '受付経路',
   sourceLink: '元資料',
   assignees: '担当者',
@@ -248,7 +250,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
           'dl',
           { class: 'card dl' },
           row(t.type === 'work' ? '予定日' : '出荷予定日', t.shipDate ? fmtDate(t.shipDate) : '未定'),
-          row('時間', t.type === 'work' ? t.deliveryTime : ''),
+          row('時間', t.type === 'work' ? workTimeText(t) : ''),
           row('開始日', t.startDate ? fmtDate(t.startDate) : ''),
           row('件名', t.type === 'order' ? t.title : ''),
           row('納品先', t.shipToName),

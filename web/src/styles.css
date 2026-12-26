@@ -1761,6 +1761,10 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   font-variant-numeric: tabular-nums;
 }
 
+.mon-when-main.range {
+  font-size: 2.1rem;
+}
+
 .mon-when-main small {
   margin-left: 2px;
   font-size: 0.5em;
@@ -1792,6 +1796,7 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   .mon-when { width: 200px; }
   .mon-when-sub { font-size: 1.3rem; }
   .mon-when-main { font-size: 2.3rem; }
+  .mon-when-main.range { font-size: 1.6rem; }
   .monitor .mon-list:not(.two-cols) .mon-card > .status-bar.big { width: 380px; }
 }
 
@@ -1809,7 +1814,8 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
 }
 
 .mon-closed .mon-when-sub { font-size: 1.2rem; }
-.mon-closed .mon-when-main { font-size: 1.8rem; }
+.mon-closed .mon-when-main,
+.mon-closed .mon-when-main.range { font-size: 1.8rem; }
 
 /* 期限の時刻まで4時間を切ったもの（過ぎたものも、終わるまで） */
 .task-card.is-urgent,
@@ -1971,6 +1977,13 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   border-color: var(--green);
   color: #fff;
   font-weight: 700;
+}
+
+/* 業務タスクの「何時から」「何時まで」の小見出し */
+.field-label.sub {
+  display: block;
+  margin: 4px 0;
+  font-size: 0.95em;
 }
 
 /* 時間指定（時・分）。文字を大きくしていても1行に入らなければ折り返す */

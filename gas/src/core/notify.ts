@@ -47,6 +47,7 @@ const CHANGE_LABELS: Partial<Record<keyof Task, string>> = {
   shipDate: '予定日',
   deliveryDate: '納品日',
   deliveryTime: '時間',
+  startTime: '時間',
   shippingMethod: '出荷方法',
   title: '名前',
   customerName: '名前',

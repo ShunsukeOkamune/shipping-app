@@ -221,6 +221,13 @@ export function resolveTime(t: VoiceTime, method: string): string {
   return isValidTime(method, pm) ? pm : '';
 }
 
+/** 業務タスクの時間にする。「15時（まで）」は終わり、「13時から」は始まり、「13時から15時」は両方。読めなければ null */
+export function resolveWorkTime(t: VoiceTime): { startTime: string; deliveryTime: string } | null {
+  if (t.am) return null;
+  if (t.to) return t.from < t.to ? { startTime: t.from, deliveryTime: t.to } : null;
+  return /から|以降/.test(t.text) ? { startTime: t.from, deliveryTime: '' } : { startTime: '', deliveryTime: t.from };
+}
+
 /** 会社の種類・敬称・空白を除いた、見比べるための形 */
 export function nameKey(s: string): string {
   return s

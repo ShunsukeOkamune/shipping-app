@@ -50,6 +50,8 @@ export const SHEETS = {
       sortKey: 'n',
       // 2026-12-23 追加
       visibility: 's',
+      // 2026-12-26 追加
+      startTime: 's',
     },
   },
   taskItems: {

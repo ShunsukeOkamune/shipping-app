@@ -84,8 +84,10 @@ export interface Task {
   /** 送り先の名前（宛名）。住所・電話は持たない（現場モニターにも表示する） */
   shipToName: string;
   shippingMethod: string;
-  /** 時間指定（ヤマト・佐川は「AM」「14-16」など、引取・配達は「10:30」など）。業務タスクは期限の時刻。空はなし */
+  /** 時間指定（ヤマト・佐川は「AM」「14-16」など、引取・配達は「10:30」など）。業務タスクは「何時まで」。空はなし */
   deliveryTime: string;
+  /** 業務タスクの「何時から」（HH:MM）。空はなし。列がないころの行では undefined */
+  startTime?: string;
   /** 共有範囲：空は全員、private は関係者だけ（登録した人・担当者・管理者）、self は登録した人だけ。業務タスクだけ */
   visibility?: Visibility;
   /** 並び順（core/workflow.ts の orderKey）。0 は登録した時刻の順 */
