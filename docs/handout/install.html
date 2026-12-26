@@ -8,7 +8,7 @@
 *{box-sizing:border-box}
 html,body{margin:0}
 body{font-family:"BIZ UDPGothic","Yu Gothic UI","Yu Gothic",Meiryo,sans-serif;color:#14110f;font-size:10pt;line-height:1.38;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.page{width:186mm;height:280mm;display:flex;flex-direction:column;gap:2.6mm;overflow:hidden}
+.page{width:186mm;height:280mm;display:flex;flex-direction:column;gap:2.1mm;overflow:hidden}
 header{display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1.2mm solid #1f7a3a;padding-bottom:1.2mm}
 h1{font-size:20pt;margin:0;line-height:1.15}
 .org{font-size:10pt;color:#555;text-align:right}
@@ -28,7 +28,7 @@ ol{margin:0;padding-left:5mm}
 li{margin:0.2mm 0}
 .note{font-size:9pt;color:#444}
 .warn{background:#fff3df;border-radius:2mm;padding:1.6mm 3mm;font-size:9.5pt}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:2mm;margin:1mm 0 2mm}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:1.5mm;margin:1mm 0 2mm}
 .tab{border:0.35mm solid #c9cdd4;border-radius:2mm;text-align:center;padding:0.8mm 1mm;font-size:8.5pt;line-height:1.3}
 .tab b{display:block;font-size:10pt}
 .tips{display:grid;grid-template-columns:1fr 1fr;gap:0.8mm 4mm;font-size:9pt}
@@ -103,10 +103,11 @@ footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:s
   <div class="box">
     <h2><span class="no">5</span>使い方</h2>
     <div class="tabs">
-      <div class="tab"><b>☀ 本日</b>今日やる出荷・作業</div>
+      <div class="tab"><b>☀ 本日</b>今日と明日の予定</div>
       <div class="tab"><b>☰ 一覧</b>先の予定・絞り込み</div>
       <div class="tab"><b>＋ 登録</b>注文や作業を入れる</div>
       <div class="tab"><b>⏱ 履歴</b>終わったもの</div>
+      <div class="tab"><b>📄 資料</b>チラシ・企画一覧表</div>
     </div>
     <div class="states"><b>状態のボタン：</b><span>未着手</span>→<span>作業中</span>→<span><b>作業完了</b>（梱包・準備ができた）</span>→<span><b>処理済</b>（出荷と事務処理も終わった）</span></div>
     <div class="tips">
@@ -116,6 +117,8 @@ footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:s
       <div><b>詳しく見る・直す：</b>カードを押し、「内容を変更」で直す。</div>
       <div><b>お知らせを見る：</b>右上の🔔。赤い数字は、まだ見ていない件数。</div>
       <div><b>日付が未定の注文：</b>「仮登録」で入れておき、後で本登録。</div>
+      <div><b>明日の予定を見る：</b>「本日」の右側の「明日の予定」を押す。</div>
+      <div><b>資料を見る：</b>「資料」で名前を押す。2本指で拡大できる。</div>
     </div>
   </div>
 
@@ -136,6 +139,8 @@ footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:s
   <div class="box">
     <h2><span class="no">7</span>困ったとき</h2>
     <table>
+      <tr><td>使い方を知りたい</td><td>画面の上の<b>「ヘルプ」</b>に説明書があります。</td></tr>
+      <tr><td>不具合を見つけた・こうしてほしい</td><td><b>「ヘルプ」</b>の「不具合・要望」から送れます。</td></tr>
       <tr><td>PINを忘れた・名前が出ない</td><td>管理者に伝えてください。新しいPINを発行します。</td></tr>
       <tr><td>画面に黄色の「開発用」の印がある</td><td>試験用の画面です。このQRコードから開き直してください。</td></tr>
       <tr><td>押しても変わらない・エラーが出る</td><td>電波を確かめて、下に引っ張って更新。直らなければ管理者へ。</td></tr>
@@ -144,7 +149,7 @@ footer{margin-top:auto;font-size:8.5pt;color:#666;display:flex;justify-content:s
     </table>
   </div>
 
-  <footer><span>問い合わせ：管理者（岡宗）</span><span>2026年12月23日改訂</span></footer>
+  <footer><span>問い合わせ：管理者（岡宗）</span><span>2026年12月26日改訂</span></footer>
 </div>
 </body>
 </html>
