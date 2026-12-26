@@ -1,6 +1,6 @@
 // 「関係者だけ」の業務タスク：登録した人・担当者・管理者だけに見える（2026-12-23 岡宗さんの指示）。
 import { beforeEach, describe, expect, it } from 'vitest';
-import { eventSpec } from '../src/core/calendar';
+import { calendarKey, eventSpec } from '../src/core/calendar';
 import { createStaff } from '../src/handlers/admin';
 import { handle } from '../src/router';
 import { makeDeps, makePlatform } from './helpers';
@@ -67,7 +67,8 @@ describe('関係者だけのタスク', () => {
     for (const [a, p] of [['tasks.get', { id: t.id }], ['tasks.update', { ...t, title: 'x' }], ['tasks.delete', { id: t.id, version: 1 }]] as const) {
       expect(call('admin', a, p).error?.code, a).toBe('NOT_FOUND');
     }
-    expect(eventSpec(t, [], { departmentName: String, shippingMethodName: String, staffName: String, appUrl: '' })).toBeNull();
+    // 部門のカレンダーには載せず、本人用のカレンダーだけ
+    expect(calendarKey(t)).toBe(`self:${id.maker}`);
     const open = call('maker', 'tasks.update', { ...t, visibility: '' }).data;
     expect(open.visibility).toBe('');
     expect(seen('admin', 'open')).toContain(t.id);
@@ -84,6 +85,7 @@ describe('関係者だけのタスク', () => {
     const t = call('maker', 'tasks.create', work).data;
     const ctx = { departmentName: String, shippingMethodName: String, staffName: String, appUrl: '' };
     expect(eventSpec(t, [], ctx)).toBeNull();
+    expect(calendarKey(t)).toBe('');
     expect(eventSpec({ ...t, visibility: '' }, [], ctx)).not.toBeNull();
   });
 

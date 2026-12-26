@@ -1,7 +1,7 @@
 ﻿// 手元で画面を試すための仮のAPI（VITE_API_URL=mock のときだけ読み込まれる。本番には入らない）。
 // 本物の GAS と同じ処理（gas/src/router.ts）を、ブラウザの中のデータで動かす。
 // データはこのブラウザの localStorage に保存される。
-import type { Crypto, Db, Table } from '../../gas/src/core/deps';
+import type { Crypto, Db, SelfCalendars, Table } from '../../gas/src/core/deps';
 import type { Staff, Task, TaskItem } from '../../gas/src/core/types';
 import type { DocFile, DocStore } from '../../gas/src/core/docs';
 import { hashPin } from '../../gas/src/core/pin';
@@ -234,6 +234,13 @@ const mockDocs: DocStore = {
   },
 };
 
+/** 本人用カレンダーの仮のもの（設定画面を試すため。実際には作らない） */
+const mockSelfCalendars: SelfCalendars = {
+  find: (id) => (localStorage.getItem(`shipping.mock.selfcal.${id}`) ? `mock-${id}@group.calendar.google.com` : ''),
+  share: (s) => localStorage.setItem(`shipping.mock.selfcal.${s.id}`, '1'),
+  remove: (id) => localStorage.removeItem(`shipping.mock.selfcal.${id}`),
+};
+
 function loadStore(): Store {
   const raw = localStorage.getItem(KEY);
   if (raw) {
@@ -259,7 +266,7 @@ export async function mockHandle(body: string): Promise<any> {
   for (const k of Object.keys(KEYS) as (keyof Db)[]) {
     tables[k] = new MemTable(store[k] ?? [], KEYS[k] as never);
   }
-  const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn, outbox: [], push: MOCK_PUSH, docs: mockDocs };
+  const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn, outbox: [], push: MOCK_PUSH, docs: mockDocs, selfCalendars: mockSelfCalendars };
   const res = handle(body, deps, platform, console.error);
   const next = {} as Store;
   for (const k of Object.keys(tables) as (keyof Db)[]) next[k] = tables[k].rows;

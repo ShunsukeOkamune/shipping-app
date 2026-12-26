@@ -6,6 +6,7 @@ import { NS } from '../ns';
 import { disablePush, enablePush, pushState, type PushState } from '../push';
 import { fmtDateTime } from '../tasks';
 import { busy, h, mount, toast } from '../ui';
+import { selfCalendarCard } from './selfCalendar';
 
 interface NoticeView {
   id: string;
@@ -104,7 +105,7 @@ export function renderNotices(main: HTMLElement): void {
   const body = h('div', {}, h('p', { class: 'center muted' }, '読み込み中…'));
   const readAll = h('button', { type: 'button', class: 'btn small' }, 'すべて確認済みにする') as HTMLButtonElement;
   readAll.hidden = true;
-  mount(main, h('div', { class: 'page narrow' }, h('div', { class: 'row-between' }, h('h1', { class: 'page-title' }, 'お知らせ'), readAll), body, push));
+  mount(main, h('div', { class: 'page narrow' }, h('div', { class: 'row-between' }, h('h1', { class: 'page-title' }, 'お知らせ'), readAll), body, push, selfCalendarCard()));
 
   function draw(r: NoticeList) {
     readAll.hidden = r.unread === 0;

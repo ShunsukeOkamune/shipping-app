@@ -2,13 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/core/deps';
 import type { Task } from '../src/core/types';
-import { createCalendarHooks, removeLeftovers } from '../src/gas/calendar';
+import { createCalendarHooks, createSelfCalendars, removeLeftovers } from '../src/gas/calendar';
 
-type Fake = { id: string; title: string; desc: string; start: Date; end: Date };
+type Fake = { id: string; title: string; desc: string; start: Date; end: Date; timed?: boolean };
 let cals: Record<string, Fake[]>;
 let failFind = 0;
 let failDelete = false;
 let seq = 0;
+let p: Record<string, string>;
+let acl: Record<string, { id: string; role: string; scope: { type: string; value: string } }[]>;
+let names: string[] = [];
+let failShare = false;
 
 const wrap = (list: Fake[], e: Fake) => ({
   getId: () => e.id,
@@ -16,7 +20,10 @@ const wrap = (list: Fake[], e: Fake) => ({
   getDescription: () => e.desc,
   setTitle: (t: string) => void (e.title = t),
   setDescription: (d: string) => void (e.desc = d),
-  isAllDayEvent: () => true,
+  isAllDayEvent: () => !e.timed,
+  getStartTime: () => e.start,
+  getEndTime: () => e.end,
+  setTime: (s: Date, x: Date) => void ((e.start = s), (e.end = x)),
   getAllDayStartDate: () => e.start,
   getAllDayEndDate: () => e.end,
   setAllDayDates: (s: Date, x: Date) => void ((e.start = s), (e.end = x)),
@@ -25,7 +32,20 @@ const wrap = (list: Fake[], e: Fake) => ({
     list.splice(list.indexOf(e), 1);
   },
 });
-const calendar = (list: Fake[]) => ({
+const calendar = (list: Fake[], id = '') => ({
+  getId: () => id,
+  setSelected() {
+    return this;
+  },
+  setHidden() {
+    return this;
+  },
+  deleteCalendar: () => void delete cals[id],
+  createEvent: (title: string, start: Date, end: Date, o: { description: string }) => {
+    const e = { id: `ev${++seq}@google.com`, title, desc: o.description, start, end, timed: true };
+    list.push(e);
+    return wrap(list, e);
+  },
   getEventById: (id: string) => {
     if (failFind-- > 0) throw new Error('service error');
     const e = list.find((x) => x.id === id);
@@ -49,9 +69,31 @@ beforeEach(() => {
   cals = { ck: [], cs: [] };
   failFind = 0;
   failDelete = false;
-  const p: Record<string, string> = { CALENDAR_IDS: '{"kaju":"ck","sanrin":"cs"}', APP_URL: 'https://example.github.io/shipping-app/' };
-  vi.stubGlobal('PropertiesService', { getScriptProperties: () => ({ getProperty: (k: string) => p[k] ?? null }) });
-  vi.stubGlobal('CalendarApp', { getCalendarById: (id: string) => (cals[id] ? calendar(cals[id]) : null) });
+  acl = {};
+  names = [];
+  failShare = false;
+  p = { CALENDAR_IDS: '{"kaju":"ck","sanrin":"cs"}', APP_URL: 'https://example.github.io/shipping-app/' };
+  vi.stubGlobal('PropertiesService', { getScriptProperties: () => ({ getProperty: (k: string) => p[k] ?? null, setProperty: (k: string, v: string) => void (p[k] = v) }) });
+  vi.stubGlobal('CalendarApp', {
+    getCalendarById: (id: string) => (cals[id] ? calendar(cals[id], id) : null),
+    createCalendar: (name: string) => {
+      const id = `c${++seq}`;
+      names.push(name);
+      cals[id] = [];
+      acl[id] = [{ id: 'user:owner@example.com', role: 'owner', scope: { type: 'user', value: 'owner@example.com' } }];
+      return calendar(cals[id], id);
+    },
+  });
+  vi.stubGlobal('Calendar', {
+    Acl: {
+      list: (id: string) => ({ items: acl[id].slice() }),
+      remove: (id: string, rule: string) => void (acl[id] = acl[id].filter((r) => r.id !== rule)),
+      insert: (r: { role: string; scope: { type: string; value: string } }, id: string) => {
+        if (failShare) throw new Error(`cannot share with ${r.scope.value}`);
+        acl[id].push({ ...r, id: `user:${r.scope.value}` });
+      },
+    },
+  });
   vi.stubGlobal('Utilities', { sleep: () => {}, formatDate: iso });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -106,5 +148,66 @@ describe('カレンダーの予定を消す', () => {
     expect(cals.ck.map((e) => e.id)).toEqual([base.id, 'what', 'hand']);
     expect(r.removed).toHaveLength(2);
     expect(r.unknown).toEqual(['T00014']);
+  });
+});
+
+describe('時刻の位置と、本人用のカレンダー', () => {
+  const work = (o: Partial<Task> = {}) => task({ type: 'work', customerName: '', title: '会議', createdBy: 'S002', ...o });
+  const run = (t: Task): Task => ({ ...t, ...createCalendarHooks(db())!.afterChange!(t, []) });
+  const hm = (d: Date) => `${d.getHours()}:${d.getMinutes()}`;
+
+  it('終日と時刻つきを切り替えても、予定は1つのまま', () => {
+    let t = run(work());
+    expect(cals.ck[0].timed).toBeFalsy();
+    t = run({ ...t, startTime: '08:00', deliveryTime: '09:00' });
+    expect(cals.ck.map((e) => [e.timed, hm(e.start), hm(e.end)])).toEqual([[true, '8:0', '9:0']]);
+    const id = t.calendarEventId;
+    t = run({ ...t, deliveryTime: '10:30' });
+    expect(t.calendarEventId).toBe(id);
+    expect(cals.ck.map((e) => hm(e.end))).toEqual(['10:30']);
+    run({ ...t, startTime: '', deliveryTime: '' });
+    expect(cals.ck.map((e) => !!e.timed)).toEqual([false]);
+  });
+
+  it('「自分だけ」は本人用にだけ載り、部門のカレンダーには出ない。設定していない人の分は載せない', () => {
+    createSelfCalendars()!.share({ id: 'S002', name: '果樹 太郎' }, 'taro@example.com');
+    expect(names).toEqual(['タスク管理_果樹 太郎(個人)（開発用）']);
+    const own = createSelfCalendars()!.find('S002');
+    let t = run(work());
+    t = run({ ...t, visibility: 'self' });
+    expect([cals.ck.length, cals[own].length]).toEqual([0, 1]);
+    expect(t.calendarEventId.startsWith('self:S002|')).toBe(true);
+    expect(run(work({ id: 'T00013', visibility: 'self', createdBy: 'S003' })).calendarEventId).toBe('');
+    expect(run(work({ id: 'T00014', visibility: 'private' })).calendarEventId).toBe('');
+    t = run({ ...t, visibility: '' });
+    expect([cals.ck.length, cals[own].length]).toEqual([1, 0]);
+    t = run({ ...t, visibility: 'self' });
+    createCalendarHooks(db())!.beforeDelete!(t);
+    expect([cals.ck.length, cals.cs.length, cals[own].length]).toEqual([0, 0, 0]);
+  });
+
+  it('共有は本人の1人だけ。アドレスを変えると前の人は外れ、やめるとカレンダーごと消える', () => {
+    const s = createSelfCalendars()!;
+    const me = { id: 'S002', name: '太郎' };
+    const readers = () => acl[s.find('S002')].filter((r) => r.role !== 'owner').map((r) => `${r.role}:${r.scope.value}`);
+    s.share(me, 'a@example.com');
+    s.share(me, 'a@example.com');
+    expect(readers()).toEqual(['reader:a@example.com']);
+    s.share(me, 'b@example.com');
+    expect(readers()).toEqual(['reader:b@example.com']);
+    expect(names).toHaveLength(1);
+    const id = s.find('S002');
+    s.remove('S002');
+    expect([s.find('S002'), cals[id]]).toEqual(['', undefined]);
+  });
+
+  it('共有に失敗したら、作ったカレンダーを残さず、アドレスをログに出さない', () => {
+    failShare = true;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => createSelfCalendars()!.share({ id: 'S002', name: '太郎' }, 'a@example.com')).toThrow('共有できませんでした');
+    expect(Object.keys(cals)).toEqual(['ck', 'cs']);
+    expect(createSelfCalendars()!.find('S002')).toBe('');
+    expect(log.mock.calls.join()).not.toContain('a@example.com');
+    log.mockRestore();
   });
 });

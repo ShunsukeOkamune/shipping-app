@@ -86,6 +86,8 @@ export const SHEETS = {
       createdAt: 's',
       updatedAt: 's',
       version: 'n',
+      // 2026-12-26 追加
+      googleEmail: 's',
     },
   },
   sessions: {

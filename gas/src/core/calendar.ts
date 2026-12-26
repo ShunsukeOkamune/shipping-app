@@ -1,7 +1,7 @@
 // 部門ごとの共有カレンダー（果樹・山林・緑化）に載せる予定の中身を決める。GASに依存しない（docs/handoff.md 9章、docs/notes.md）。
-import { workTimeText } from './due';
+import { usesClockTime, workTimeText } from './due';
 import type { Task, TaskItem } from './types';
-import { deliveryText } from './shipping';
+import { deliveryText, isClockTime } from './shipping';
 import { draftDate, isClosed, isDateString, STATUS_LABELS } from './workflow';
 
 export interface EventSpec {
@@ -10,6 +10,8 @@ export interface EventSpec {
   start: string;
   /** 終日予定の最終日 YYYY-MM-DD（この日を含む） */
   end: string;
+  /** 時刻の位置に出すときの始まりと終わり（HH:MM。終わりは 24:00 もある）。start と end は同じ日。なければ終日 */
+  time?: { from: string; to: string };
   description: string;
 }
 
@@ -50,6 +52,45 @@ export function eventRef(department: string, eventId: string): string {
   return eventId ? `${department}|${eventId}` : '';
 }
 
+const SELF = 'self:';
+
+/** 載せるカレンダー：部門ID か、本人用（「self:担当者ID」）。「関係者だけ」は載せないので空 */
+export function calendarKey(t: Pick<Task, 'visibility' | 'department' | 'createdBy'>): string {
+  if (t.visibility === 'self') return `${SELF}${t.createdBy}`;
+  return t.visibility ? '' : t.department;
+}
+
+/** 本人用カレンダーなら担当者ID、部門のカレンダーなら空 */
+export function selfStaffId(key: string): string {
+  return key.startsWith(SELF) ? key.slice(SELF.length) : '';
+}
+
+export function isSelfRef(ref: string): boolean {
+  return (ref || '').startsWith(SELF);
+}
+
+/** 時刻が片方しか決まっていないときの、予定の長さ（分） */
+const DEFAULT_MINUTES = 60;
+
+/**
+ * カレンダーで出す時刻の位置（2026-12-26 岡宗さんの指示）。終日にするものは null
+ * - 業務タスク：始まりと終わり。「何時まで」だけなら前の1時間、「何時から」だけなら後の1時間
+ * - 引取・配達：時刻の前の1時間。納品日（なければ出荷予定日）に出す
+ */
+export function eventTime(t: Task): { day: string; from: string; to: string } | null {
+  if (t.status === 'draft' || !usesClockTime(t.type, t.shippingMethod)) return null;
+  const work = t.type === 'work';
+  const s = work ? t.startTime || '' : '';
+  const e = t.deliveryTime;
+  if ((s && !isClockTime(s)) || (e && !isClockTime(e)) || (!s && !e)) return null;
+  const min = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
+  const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const from = s ? min(s) : Math.max(0, min(e) - DEFAULT_MINUTES);
+  const to = e ? min(e) : Math.min(24 * 60, min(s) + DEFAULT_MINUTES);
+  const day = !work && isDateString(t.deliveryDate) ? t.deliveryDate : t.shipDate;
+  return from < to && isDateString(day) ? { day, from: hm(from), to: hm(to) } : null;
+}
+
 /** 予定の説明欄のリンクから、どのタスクの予定かを読む（備考に別のリンクがあっても、最後の「アプリで開く」だけを見る） */
 export function taskIdOf(description: string): string {
   return Array.from(description.matchAll(/アプリで開く：.*?#\/task\/(T\d+)/g)).pop()?.[1] ?? '';
@@ -62,16 +103,18 @@ export function taskUrl(appUrl: string, id: string): string {
 }
 
 /**
- * 予定の中身。カレンダーに載せないとき（キャンセル・予定日なし・関係者だけ・自分だけのタスク）は null。
+ * 予定の中身。カレンダーに載せないとき（キャンセル・予定日なし・関係者だけのタスク）は null。
+ * 「自分だけ」は本人用のカレンダーに載せる（どのカレンダーかは calendarKey）。
  * - 名前：注文主または件名 品目 数量。終わったものは先頭に「✓」、仮登録は「［仮］」。
  *   種別（社内・業務）は入れない（2026-12-23 岡宗さんの指示）
  *   部門はカレンダーを部門ごとに分けて色で見分けるので、名前には入れない（2026-12-20 岡宗さんの指示）
  * - 出荷系は出荷予定日の終日予定。作業タスクは予定日の終日予定で、作業中にした日が予定日より前なら、その日から予定日まで
+ * - 時刻のあるもの（業務タスク・引取・配達）は、終日ではなく時刻の位置に出す（eventTime）
  * - 仮登録は、受注日（なければ登録した日）の終日予定（2026-12-21 岡宗さんの指示）
  * - 説明欄：状態・納品先・出荷方法（納品日・時間指定）・品目・担当・備考・詳細画面へのリンク。金額・住所・電話は載せない
  */
 export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): EventSpec | null {
-  if (task.status === 'cancelled' || task.visibility) return null;
+  if (task.status === 'cancelled' || task.visibility === 'private') return null;
   const draft = task.status === 'draft';
   const day = draft ? draftDate(task) : task.shipDate;
   if (!isDateString(day)) return null;
@@ -80,7 +123,9 @@ export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): Eve
   const first = items[0] ? itemShortText(items[0]) : '';
   const more = items.length > 1 ? ` 他${items.length - 1}件` : '';
   const done = isClosed(task) ? '✓' : draft ? '［仮］' : '';
-  const title = `${done}${head}${first ? ` ${first}` : ''}${more}`.trim();
+  // 片方の時刻しかないときは、予定の長さが仮のものなので、名前の頭に時刻を付ける
+  const oneSided = task.type === 'work' && !task.startTime !== !task.deliveryTime ? `${workTimeText(task)} ` : '';
+  const title = `${done}${oneSided}${head}${first ? ` ${first}` : ''}${more}`.trim();
 
   let start = day;
   if (task.type === 'work' && task.status !== 'todo' && isDateString(task.startDate) && task.startDate < task.shipDate) {
@@ -106,5 +151,8 @@ export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): Eve
   const url = taskUrl(ctx.appUrl, task.id);
   if (url) lines.push('', `アプリで開く：${url}`);
 
-  return { title, start, end: day, description: lines.join('\n') };
+  const description = lines.join('\n');
+  const time = eventTime(task);
+  if (time) return { title, start: time.day, end: time.day, time: { from: time.from, to: time.to }, description };
+  return { title, start, end: day, description };
 }

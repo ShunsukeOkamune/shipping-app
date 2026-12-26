@@ -275,7 +275,7 @@ function audit(deps: Deps, actor: Actor, action: string, taskId: string, before:
 }
 
 /** カレンダーなど外への反映。失敗しても操作は成功のまま返す */
-function runHooks(deps: Deps, task: Task, list: TaskItem[]): Task {
+export function runHooks(deps: Deps, task: Task, list: TaskItem[]): Task {
   if (!deps.hooks?.afterChange) return task;
   try {
     const r = deps.hooks.afterChange(task, list);

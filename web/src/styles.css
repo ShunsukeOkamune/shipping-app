@@ -410,6 +410,7 @@ details.inactive summary {
   padding: 0;
 }
 
+.push-card input[type='email'],
 .form input[type='text'],
 .form input[type='date'],
 .form input[type='url'],
@@ -2216,6 +2217,10 @@ fieldset.field[hidden] {
 
 .push-card h2 {
   margin-top: 0;
+}
+
+.break {
+  overflow-wrap: anywhere;
 }
 
 .push-buttons {

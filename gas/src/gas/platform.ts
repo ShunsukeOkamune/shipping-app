@@ -17,6 +17,8 @@ export const PROP = {
   CALENDAR_ID: 'CALENDAR_ID',
   /** 部門ID → カレンダーID の JSON */
   CALENDAR_IDS: 'CALENDAR_IDS',
+  /** 担当者ID → 本人用カレンダー（「自分だけ」のタスク）のID の JSON */
+  SELF_CALENDAR_IDS: 'SELF_CALENDAR_IDS',
   /** 通知（FCM）：サービスアカウントの鍵のJSON（秘密）、ウェブアプリの設定のJSON、ウェブプッシュ証明書の公開鍵 */
   FCM_SERVICE_ACCOUNT: 'FCM_SERVICE_ACCOUNT',
   FCM_WEB_CONFIG: 'FCM_WEB_CONFIG',

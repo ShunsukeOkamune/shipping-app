@@ -1,5 +1,5 @@
 // GAS の入口。Webアプリとして公開し、画面（PWA）からの POST を受ける。
-import { createCalendarHooks } from './gas/calendar';
+import { createCalendarHooks, createSelfCalendars } from './gas/calendar';
 import { createDocStore, setupDocs } from './gas/docs';
 import { createDeps, gasPlatform } from './gas/platform';
 import { checkPush, pushConfig, sendPush } from './gas/push';
@@ -47,6 +47,7 @@ export function doPost(e: GoogleAppsScript.Events.DoPost): GoogleAppsScript.Cont
     deps = createDeps();
     // カレンダーへの反映。失敗してもタスクの操作は止めない（handlers/tasks.ts の runHooks）
     deps.hooks = createCalendarHooks(deps.db);
+    deps.selfCalendars = createSelfCalendars();
     deps.outbox = [];
     deps.push = pushConfig();
     deps.docs = createDocStore();

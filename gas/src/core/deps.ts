@@ -68,6 +68,16 @@ export interface TaskHooks {
   beforeDelete?(task: Task): void;
 }
 
+/** 「自分だけ」のタスクを載せる、本人用のカレンダー（1人に1つ） */
+export interface SelfCalendars {
+  /** 本人用カレンダーの番号。なければ空 */
+  find(staffId: string): string;
+  /** なければ作り、email の人だけに「見るだけ」で共有する。前の共有先は外す */
+  share(staff: { id: string; name: string }, email: string): void;
+  /** カレンダーごと消す */
+  remove(staffId: string): void;
+}
+
 export interface Crypto {
   /** key を鍵にした HMAC-SHA256 を16進文字列で返す */
   hmacHex(message: string, key: string): string;
@@ -85,6 +95,8 @@ export interface Deps {
   /** スクリプトプロパティの PIN_PEPPER */
   pepper: string;
   hooks?: TaskHooks;
+  /** カレンダーの準備ができていなければ null */
+  selfCalendars?: SelfCalendars | null;
   /** スマホに送るお知らせ。操作が終わったあと（ロックの外）で送る */
   outbox?: Notice[];
   /** 通知の設定。Firebaseの準備ができていなければ null */

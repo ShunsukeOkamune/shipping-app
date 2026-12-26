@@ -24,6 +24,8 @@ export interface Staff {
   createdAt: string;
   updatedAt: string;
   version: number;
+  /** 「自分だけ」のタスクを出すカレンダーを共有する、本人のGoogleのアドレス。本人の画面にだけ出す */
+  googleEmail?: string;
 }
 
 export interface Session {

@@ -1,8 +1,8 @@
 // 部門ごとの共有カレンダーへの反映（GAS専用）。予定の中身は core/calendar.ts で決める。
 // カレンダーIDはスクリプトプロパティ CALENDAR_IDS に {"kaju":"…","sanrin":"…",…} の形で持つ。
-import { eventRef, eventSpec, parseEventRef, taskIdOf, type EventContext } from '../core/calendar';
-import type { Db, TaskHooks } from '../core/deps';
-import type { Task, TaskItem } from '../core/types';
+import { calendarKey, eventRef, eventSpec, parseEventRef, selfStaffId, taskIdOf, type EventContext, type EventSpec } from '../core/calendar';
+import type { Db, SelfCalendars, TaskHooks } from '../core/deps';
+import { AppError, type Task, type TaskItem } from '../core/types';
 import { normalizeStatus } from '../core/workflow';
 import { PROP, props } from './platform';
 
@@ -13,6 +13,13 @@ type Ev = GoogleAppsScript.Calendar.CalendarEvent;
 function day(s: string, addDays = 0): Date {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d + addDays);
+}
+
+/** その日の HH:MM（24:00 は翌日の0時） */
+function at(s: string, time: string): Date {
+  const [y, m, d] = s.split('-').map(Number);
+  const [hh, mm] = time.split(':').map(Number);
+  return new Date(y, m - 1, d, hh, mm);
 }
 
 function ymd(d: Date | GoogleAppsScript.Base.Date): string {
@@ -43,10 +50,29 @@ export function calendarIds(): Record<string, string> {
   }
 }
 
+/** 担当者ID → 本人用カレンダーのID */
+function selfCalendarIds(): Record<string, string> {
+  try {
+    const o = JSON.parse(props().getProperty(PROP.SELF_CALENDAR_IDS) || '{}') as Record<string, string>;
+    return o && typeof o === 'object' ? o : {};
+  } catch {
+    throw new Error('スクリプトプロパティ SELF_CALENDAR_IDS の形式が正しくありません');
+  }
+}
+
 /** 開いたカレンダーを1回の処理の中で使い回す */
 class Calendars {
   private cache = new Map<string, Cal | null>();
+  private selfIds = selfCalendarIds();
   constructor(private ids: Record<string, string>) {}
+
+  /** 本人用カレンダー。手で消されて開けないものは飛ばす。staffId を渡すとその人の分だけ */
+  selfs(staffId?: string): Cal[] {
+    return Object.keys(this.selfIds)
+      .filter((s) => staffId === undefined || s === staffId)
+      .map((s) => this.get(`self:${s}`))
+      .filter((c): c is Cal => !!c);
+  }
 
   /** 部門のカレンダーすべて。開けないものがあればエラー（予定が残っていても気付けないため） */
   all(): Cal[] {
@@ -57,9 +83,10 @@ class Calendars {
     });
   }
 
-  /** 部門のカレンダー。department が空なら、部門に分ける前の1つのカレンダー */
+  /** 部門のカレンダー（「self:担当者ID」なら本人用）。department が空なら、部門に分ける前の1つのカレンダー */
   get(department: string): Cal | null {
-    const id = department ? this.ids[department] : props().getProperty(PROP.CALENDAR_ID);
+    const self = selfStaffId(department);
+    const id = self ? this.selfIds[self] : department ? this.ids[department] : props().getProperty(PROP.CALENDAR_ID);
     if (!id) return null;
     if (!this.cache.has(id)) this.cache.set(id, CalendarApp.getCalendarById(id));
     return this.cache.get(id) ?? null;
@@ -89,7 +116,7 @@ function removeTaskEvents(cals: Calendars, task: Task): void {
   const from = day(dates[0], -31);
   const to = day(dates[dates.length - 1], 400);
   const linked = new Map<string, Ev>();
-  for (const cal of cals.all()) {
+  for (const cal of [...cals.all(), ...cals.selfs(task.createdBy)]) {
     for (const ev of cal.getEvents(from, to)) if (taskIdOf(ev.getDescription()) === task.id) linked.set(ev.getId(), ev);
   }
   linked.forEach((ev) => ev.deleteEvent());
@@ -111,37 +138,96 @@ function removeTaskEvents(cals: Calendars, task: Task): void {
  * 1件をカレンダーに合わせる。何度実行しても同じ結果になる。
  * 戻り値は保存すべき calendarEventId（「部門ID|予定ID」。予定を消したら空）。
  */
+function createEvent(cal: Cal, spec: EventSpec): Ev {
+  const o = { description: spec.description };
+  if (spec.time) return cal.createEvent(spec.title, at(spec.start, spec.time.from), at(spec.start, spec.time.to), o);
+  // カレンダーの終日予定は「終わりの翌日」を渡す
+  return cal.createAllDayEvent(spec.title, day(spec.start), day(spec.end, 1), o);
+}
+
 function syncOne(cals: Calendars, ctx: EventContext, task: Task, items: TaskItem[]): string {
-  const spec = eventSpec(task, items, ctx);
+  const key = calendarKey(task);
+  const target = key ? cals.get(key) : null;
+  // 「自分だけ」は、本人がカレンダーを設定しているときだけ載せる
+  const spec = selfStaffId(key) && !target ? null : eventSpec(task, items, ctx);
   const ref = parseEventRef(task.calendarEventId);
-  const target = cals.get(task.department);
   let ev = ref ? findEvent(cals.get(ref.department), ref.eventId) : null;
 
   // 部門が変わった・部門に分ける前の予定・載せないもの → 前の予定を消す
-  if (ev && (!spec || !ref || ref.department !== task.department)) {
+  if (ev && (!spec || !ref || ref.department !== key)) {
     ev.deleteEvent();
     ev = null;
   }
   if (!spec) return '';
   if (!target) throw new Error(`部門「${task.department}」のカレンダーがありません。setupCalendar を実行してください`);
 
-  const start = day(spec.start);
-  const endExclusive = day(spec.end, 1); // カレンダーの終日予定は「終わりの翌日」を渡す
-  if (!ev) {
-    const created = target.createAllDayEvent(spec.title, start, endExclusive, { description: spec.description });
-    return eventRef(task.department, created.getId());
+  // 新しい予定か、終日と時刻つきが入れ替わったとき（確実に切り替わるよう、作り直して前のものを消す）
+  if (!ev || ev.isAllDayEvent() !== !spec.time) {
+    const created = createEvent(target, spec);
+    ev?.deleteEvent();
+    return eventRef(key, created.getId());
   }
   // 変わったところだけ書き換える（呼び出しを減らして速くする）
   if (ev.getTitle() !== spec.title) ev.setTitle(spec.title);
   if (ev.getDescription() !== spec.description) ev.setDescription(spec.description);
-  if (
-    !ev.isAllDayEvent() ||
-    ymd(ev.getAllDayStartDate()) !== spec.start ||
-    ymd(ev.getAllDayEndDate()) !== ymd(endExclusive)
-  ) {
-    ev.setAllDayDates(start, endExclusive);
+  if (spec.time) {
+    const from = at(spec.start, spec.time.from);
+    const to = at(spec.start, spec.time.to);
+    if (ev.getStartTime().getTime() !== from.getTime() || ev.getEndTime().getTime() !== to.getTime()) ev.setTime(from, to);
+  } else {
+    const endExclusive = day(spec.end, 1);
+    if (ymd(ev.getAllDayStartDate()) !== spec.start || ymd(ev.getAllDayEndDate()) !== ymd(endExclusive)) {
+      ev.setAllDayDates(day(spec.start), endExclusive);
+    }
   }
-  return eventRef(task.department, ev.getId());
+  return eventRef(key, ev.getId());
+}
+
+/** 本人用カレンダーの用意と共有。部門のカレンダーの準備（setupCalendar）がまだなら null */
+export function createSelfCalendars(): SelfCalendars | null {
+  if (!props().getProperty(PROP.CALENDAR_IDS)) return null;
+  const save = (ids: Record<string, string>) => void props().setProperty(PROP.SELF_CALENDAR_IDS, JSON.stringify(ids));
+  return {
+    find: (staffId) => selfCalendarIds()[staffId] ?? '',
+    share(staff, email) {
+      const ids = selfCalendarIds();
+      let cal = ids[staff.id] ? CalendarApp.getCalendarById(ids[staff.id]) : null;
+      const isNew = !cal;
+      if (!cal) {
+        const dev = props().getProperty(PROP.ENV) !== 'prod';
+        cal = CalendarApp.createCalendar(`タスク管理_${staff.name}(個人)${dev ? '（開発用）' : ''}`, {
+          timeZone: 'Asia/Tokyo',
+          summary: '「自分だけ」で登録した業務タスクの予定。タスク管理アプリが自動で書き込みます。',
+        });
+      }
+      const id = cal.getId();
+      try {
+        const rules = Calendar.Acl!.list(id).items ?? [];
+        const users = rules.filter((r) => r.scope?.type === 'user');
+        const owner = users.some((r) => r.role === 'owner' && r.scope?.value?.toLowerCase() === email);
+        // 先に前の共有先を外す（新しい方で失敗しても、前の人に見え続けないように）
+        for (const r of users) if (r.role !== 'owner' && r.scope?.value?.toLowerCase() !== email) Calendar.Acl!.remove(id, r.id!);
+        if (!owner && !users.some((r) => r.scope?.value?.toLowerCase() === email)) {
+          Calendar.Acl!.insert({ role: 'reader', scope: { type: 'user', value: email } }, id);
+        }
+        // 会社のアカウントのカレンダー一覧に、ほかの人の予定を並べない
+        if (isNew && !owner) cal.setSelected(false).setHidden(true);
+      } catch (e) {
+        if (isNew) cal.deleteCalendar();
+        // アドレスはログに出さない
+        console.error(`本人用カレンダーを共有できませんでした（${staff.id}）: ${(e instanceof Error ? e.message : String(e)).split(email).join('***')}`);
+        throw new AppError('VALIDATION', 'カレンダーを共有できませんでした。Googleで使っているメールアドレスか確かめてください。正しいのに失敗するときは、管理者に連絡してください');
+      }
+      if (isNew) save({ ...ids, [staff.id]: id });
+    },
+    remove(staffId) {
+      const ids = selfCalendarIds();
+      if (!ids[staffId]) return;
+      CalendarApp.getCalendarById(ids[staffId])?.deleteCalendar();
+      delete ids[staffId];
+      save(ids);
+    },
+  };
 }
 
 /** タスクの作成・変更・状態変更のたびに呼ばれる。CALENDAR_IDS が未設定なら何もしない */
@@ -218,7 +304,8 @@ export function removeLeftovers(db: Db, sinceDays = 60): { removed: string[]; un
   }
   const r = { removed: [] as string[], unknown: [] as string[] };
   const today = ymd(new Date());
-  for (const cal of new Calendars(calendarIds()).all()) {
+  const cals = new Calendars(calendarIds());
+  for (const cal of [...cals.all(), ...cals.selfs()]) {
     for (const ev of cal.getEvents(day(today, -sinceDays), day(today, 400))) {
       const id = taskIdOf(ev.getDescription());
       if (!id) continue;

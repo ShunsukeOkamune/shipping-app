@@ -357,7 +357,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   const VISIBILITY_HELP: Record<Visibility, string> = {
     '': '全員の画面と、現場モニター・カレンダーに出ます',
     private: '登録した人・担当者・管理者だけに見えます。現場モニターとカレンダーには出ません',
-    self: '登録した本人だけに見えます（管理者にも見えません）。担当者は自分になります。現場モニターとカレンダーには出ません',
+    self: '登録した本人だけに見えます（管理者にも見えません）。担当者は自分になります。現場モニターと部門のカレンダーには出ません。自分のGoogleカレンダーには、🔔の画面で設定すると出せます',
   };
   function drawVisibility() {
     mount(

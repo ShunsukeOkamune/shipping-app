@@ -9,6 +9,7 @@ import * as docs from './handlers/docs';
 import * as feedback from './handlers/feedback';
 import { getMasters, setDefaultShippingMethod } from './handlers/masters';
 import * as notices from './handlers/notices';
+import * as selfCalendar from './handlers/selfCalendar';
 import * as tasks from './handlers/tasks';
 import { voiceLearn, voiceNames } from './handlers/voice';
 
@@ -58,6 +59,10 @@ const routes: Record<string, Route> = {
   'push.register': { role: 'staff', write: true, run: (d, c, p) => notices.registerPush(d, c, p) },
   'push.unregister': { role: 'staff', write: true, run: (d, _c, p) => notices.unregisterPush(d, p) },
   'push.test': { role: 'staff', write: true, run: (d, c) => notices.testPush(d, c) },
+
+  'calendar.self': { role: 'staff', write: false, run: (d, c) => selfCalendar.getSelfCalendar(d, c) },
+  'calendar.setSelf': { role: 'staff', write: true, run: (d, c, p) => selfCalendar.setSelfCalendar(d, c, p) },
+  'calendar.clearSelf': { role: 'staff', write: true, run: (d, c) => selfCalendar.clearSelfCalendar(d, c) },
 
   'docs.list': { role: 'staff', monitor: true, write: false, run: (d, c) => docs.listDocs(d, c) },
   'docs.get': { role: 'staff', monitor: true, write: false, run: (d, c, p) => docs.getDoc(d, c, p) },

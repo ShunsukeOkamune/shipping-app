@@ -98,6 +98,24 @@ describe('eventSpec', () => {
     expect(eventSpec(task({ status: 'cancelled' }), [item()], ctx)).toBeNull();
   });
 
+  it('時刻のあるものは、その時刻の位置に出す', () => {
+    const w = (p: Partial<Task>) => eventSpec(task({ type: 'work', title: '会議', customerName: '', shippingMethod: '', ...p }), [], ctx)!;
+    const both = w({ startTime: '08:00', deliveryTime: '09:00', status: 'doing', startDate: '2026-12-20' });
+    expect([both.title, both.start, both.end, both.time]).toEqual(['会議', '2026-12-24', '2026-12-24', { from: '08:00', to: '09:00' }]);
+    expect(w({ deliveryTime: '15:00' })).toMatchObject({ title: '15:00まで 会議', time: { from: '14:00', to: '15:00' } });
+    expect(w({ startTime: '13:30' })).toMatchObject({ title: '13:30から 会議', time: { from: '13:30', to: '14:30' } });
+    expect(w({ startTime: '23:30' }).time).toEqual({ from: '23:30', to: '24:00' });
+    expect(w({ deliveryTime: '00:30' }).time).toEqual({ from: '00:00', to: '00:30' });
+    expect(w({ deliveryTime: '00:00' }).time).toBeUndefined();
+    expect(w({}).time).toBeUndefined();
+    // 引取・配達は、納品日の、時刻の前の1時間
+    const p = eventSpec(task({ shippingMethod: 'pickup', deliveryDate: '2026-12-25', deliveryTime: '10:30' }), [], ctx)!;
+    expect(p).toMatchObject({ title: '山田商店', start: '2026-12-25', end: '2026-12-25', time: { from: '09:30', to: '10:30' } });
+    // ヤマトの時間帯と仮登録は終日
+    expect(eventSpec(task({ deliveryTime: '14-16' }), [], ctx)!.time).toBeUndefined();
+    expect(eventSpec(task({ status: 'draft', shippingMethod: 'pickup', deliveryTime: '10:30', orderDate: '2026-12-20' }), [], ctx)!.time).toBeUndefined();
+  });
+
   it('日付の形が正しくないものは載せない', () => {
     expect(eventSpec(task({ shipDate: '2026-12-23T15:00:00.000Z' }), [], ctx)).toBeNull();
     const w = task({ type: 'work', title: '剪定', status: 'doing', startDate: 'Sun Dec 20 2026' });
