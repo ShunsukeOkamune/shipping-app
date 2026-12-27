@@ -156,7 +156,7 @@ function seed(): Store {
       task({ id: 'T00001', type: 'order', status: 'doing', department: 'kaju', shipDate: day(-1), customerName: '高知青果', shipToName: '高知青果 本店', shippingMethod: 'yamato', assignees: ['S002'], channel: 'fax', fieldNote: '箱は2L' }),
       task({ id: 'T00002', type: 'order', status: 'todo', department: 'kaju', shipDate: day(0), customerName: '山田商店', shipToName: '山田商店 安芸店', shippingMethod: 'yamato', deliveryDate: day(1), deliveryTime: '14-16', assignees: ['S002'], channel: 'phone' }),
       task({ id: 'T00003', type: 'order', status: 'done', department: 'kaju', shipDate: day(0), customerName: 'みどり直売所', shippingMethod: 'pickup', deliveryDate: day(0), deliveryTime: '15:00', fieldNote: '裏口で受け渡し' }),
-      task({ id: 'T00008', type: 'own', status: 'todo', department: 'kaju', shipDate: day(0), title: '店舗客注 田中様', shipToName: '田中 一郎', shippingMethod: 'yamato_direct', deliveryDate: day(2), assignees: ['S002'], createdAt: new Date(now.getTime() + 1000).toISOString() }),
+      task({ id: 'T00008', type: 'own', status: 'todo', department: 'kaju', shipDate: day(0), title: '店舗客注 田中様', shipToName: '田中 一郎', shippingMethod: 'yamato_direct', assignees: ['S002'], createdAt: new Date(now.getTime() + 1000).toISOString() }),
       task({ id: 'T00009', type: 'order', status: 'draft', department: 'kaju', shipDate: '', customerName: '道の駅やす', orderDate: day(-1), fieldNote: '数量は電話で確認中' }),
       task({ id: 'T00004', type: 'own', status: 'todo', department: 'ryokka', shipDate: day(0), title: 'サンプル送付', shipToName: '△△造園', shippingMethod: 'sagawa', assignees: ['S003'] }),
       task({ id: 'T00005', type: 'work', status: 'todo', department: 'sanrin', shipDate: day(0), title: '苗木の植え付け準備', assignees: ['S003'] }),

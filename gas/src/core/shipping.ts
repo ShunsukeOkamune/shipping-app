@@ -49,12 +49,15 @@ export function timeLabel(methodId: string, v: string): string {
   return TIME_SLOTS[methodId]?.find((s) => s.value === v)?.label ?? v;
 }
 
-/** 納品日が「出荷予定日＋何日」になるか。ここにない方法（未定・あとから足した方法）は自動で入れない */
+/** 産直：配達日はこちらで管理しないので、納品日は空白を基本にする（2026-12-27 岡宗さんの指示） */
+export function isDirect(methodId: string): boolean {
+  return methodId === 'yamato_direct' || methodId === 'sagawa_direct';
+}
+
+/** 納品日が「出荷予定日＋何日」になるか。ここにない方法（産直・未定・あとから足した方法）は自動で入れない */
 const DELIVERY_DAYS: Record<string, number> = {
   yamato: 1,
   sagawa: 1,
-  yamato_direct: 1,
-  sagawa_direct: 1,
   pickup: 0,
   delivery: 0,
 };

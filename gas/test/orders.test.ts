@@ -1,6 +1,6 @@
 // 2026-12-21 の見直し：仮登録・時間指定・並べ替え・出荷方法の1行（docs/notes.md）。
 import { beforeEach, describe, expect, it } from 'vitest';
-import { autoDeliveryDate, circled, deliveryText, isValidTime, timeKind } from '../src/core/shipping';
+import { autoDeliveryDate, circled, deliveryText, isDirect, isValidTime, timeKind } from '../src/core/shipping';
 import { createStaff } from '../src/handlers/admin';
 import { handle } from '../src/router';
 import { makeDeps, makePlatform } from './helpers';
@@ -132,11 +132,18 @@ describe('時間指定', () => {
 });
 
 describe('納品日の自動入力', () => {
-  it('ヤマト・佐川と産直は翌日、引取・配達は同日', () => {
-    for (const m of ['yamato', 'sagawa', 'yamato_direct', 'sagawa_direct']) {
-      expect(autoDeliveryDate(m, '2026-12-22')).toBe('2026-12-23');
-    }
+  it('ヤマト・佐川は翌日、引取・配達は同日', () => {
+    for (const m of ['yamato', 'sagawa']) expect(autoDeliveryDate(m, '2026-12-22')).toBe('2026-12-23');
     for (const m of ['pickup', 'delivery']) expect(autoDeliveryDate(m, '2026-12-22')).toBe('2026-12-22');
+  });
+  it('産直は入れず、空白のまま登録でき、カードにも日付を出さない', () => {
+    for (const m of ['yamato_direct', 'sagawa_direct']) {
+      expect([isDirect(m), autoDeliveryDate(m, '2026-12-22')]).toEqual([true, '']);
+      const t = ok('tasks.create', { ...base, shippingMethod: m, deliveryDate: '', deliveryTime: '' });
+      expect(t.deliveryDate).toBe('');
+      expect(deliveryText(t, 'ヤマト産直')).toBe('ヤマト産直');
+    }
+    expect(isDirect('yamato')).toBe(false);
   });
   it('月末・年末をまたぐ', () => {
     expect(autoDeliveryDate('yamato', '2026-12-31')).toBe('2027-01-01');

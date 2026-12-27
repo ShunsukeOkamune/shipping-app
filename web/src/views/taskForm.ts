@@ -7,7 +7,7 @@
 // - 出荷方法は、部門ごとの初期値（設定画面で決める）を最初から選んでおく
 // - 「登録する」を押したら通信を待たずに次の画面へ進み、保存は裏で行う。失敗したら入力内容を残して入力画面に戻す
 import { NS } from '../ns';
-import { autoDeliveryDate, TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
+import { autoDeliveryDate, isDirect, TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
 import { COMMON_DEPARTMENT, type Visibility } from '../../../gas/src/core/types';
 import { jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
@@ -160,6 +160,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   const undecidedBtn = h('button', { type: 'button', class: 'btn small' }) as HTMLButtonElement;
   const shipUndecidedText = h('span', { class: 'undecided' }, '未定');
   const deliveryUndecidedText = h('span', { class: 'undecided' }, '未定（出荷予定日が決まったら入れる）');
+  const directNote = h('small', { class: 'muted' }, '産直は空白のままでかまいません（カードに納品日は出ません）');
   function applyUndecided() {
     shipDate.hidden = undecided;
     shipUndecidedText.hidden = !undecided;
@@ -170,12 +171,12 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       keptDelivery = deliveryDate.value || keptDelivery;
     } else {
       if (!shipDate.value) shipDate.value = today;
-      if (!deliveryDate.value) deliveryDate.value = keptDelivery || today;
     }
   }
   undecidedBtn.addEventListener('click', () => {
     undecided = !undecided;
     applyUndecided();
+    if (!undecided && !deliveryDate.value && !isDirect(method.value)) deliveryDate.value = keptDelivery || today;
     fillDelivery();
     updateButtons();
   });
@@ -199,22 +200,31 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   }
   drawMethods();
 
+  function drawDirectNote() {
+    directNote.hidden = !isDirect(method.value) || undecided;
+  }
+
   /**
-   * 納品日を自動で入れる（ヤマト・佐川と産直は出荷予定日の翌日、引取・配達は同日）。
-   * 出荷予定日か出荷方法が変わるたびに入れ直す。そのあと納品日を手で変えるのは自由
+   * 納品日を自動で入れる（ヤマト・佐川は出荷予定日の翌日、引取・配達は同日）。
+   * 出荷予定日か出荷方法が変わるたびに入れ直す。そのあと納品日を手で変えるのは自由。
+   * 産直は、選んだとき（methodChanged）に空白にし、手で入れた日付は出荷予定日を変えても残す
    */
-  function fillDelivery() {
-    if (!shipping || undecided) return;
+  function fillDelivery(methodChanged = false) {
+    if (!shipping) return;
+    drawDirectNote();
+    if (isDirect(method.value) && methodChanged) deliveryDate.value = keptDelivery = '';
+    if (undecided) return;
     const auto = autoDeliveryDate(method.value, shipDate.value);
     if (auto) deliveryDate.value = auto;
   }
-  shipDate.addEventListener('change', fillDelivery);
-  if (isNew && v.deliveryDate === undefined) fillDelivery();
+  shipDate.addEventListener('change', () => fillDelivery());
+  if (isNew && v.deliveryDate === undefined) fillDelivery(true);
+  drawDirectNote();
 
   method.addEventListener('change', () => {
     methodTouched = true;
     drawTime();
-    fillDelivery();
+    fillDelivery(true);
   });
 
   let time = v.deliveryTime ?? '';
@@ -409,7 +419,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       const old = method.value;
       drawMethods();
       drawTime();
-      if (method.value !== old) fillDelivery();
+      if (method.value !== old) fillDelivery(true);
     }
   });
   drawAssignees();
@@ -424,7 +434,9 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       const old = method.value;
       drawMethods();
       drawTime();
-      if (method.value !== old) fillDelivery();
+      // 選び済み・登録済みの出荷方法が候補に出そろっただけのときは、納品日に触らない
+      if (method.value !== old && !methodTouched) fillDelivery(true);
+      drawDirectNote();
       drawAssignees();
     })
     .catch(() => {
@@ -855,7 +867,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
           h('div', { class: 'inline' }, shipDate, shipUndecidedText, canUndecide ? undecidedBtn : null),
         )
       : field('予定日（期限）', shipDate, undefined, true),
-    shipping ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, '納品日'), h('div', { class: 'inline' }, deliveryDate, deliveryUndecidedText)) : null,
+    shipping ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, '納品日'), h('div', { class: 'inline' }, deliveryDate, deliveryUndecidedText), directNote) : null,
     timeBox,
     shipping
       ? h(
