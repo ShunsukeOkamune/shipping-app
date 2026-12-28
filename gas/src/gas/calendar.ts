@@ -226,9 +226,10 @@ export function createSelfCalendars(): SelfCalendars | null {
       const ids = selfCalendarIds();
       let cal = ids[staff.id] ? CalendarApp.getCalendarById(ids[staff.id]) : null;
       const isNew = !cal;
+      // 部門のカレンダー（「果樹 タスク管理」など）と名前の形をそろえる（2026-12-28 岡宗さんの指示）
+      const name = `${staff.name} タスク管理${props().getProperty(PROP.ENV) !== 'prod' ? '（開発用）' : ''}`;
       if (!cal) {
-        const dev = props().getProperty(PROP.ENV) !== 'prod';
-        cal = CalendarApp.createCalendar(`タスク管理_${staff.name}(個人)${dev ? '（開発用）' : ''}`, {
+        cal = CalendarApp.createCalendar(name, {
           timeZone: 'Asia/Tokyo',
           summary: '「自分だけ」と、自分に見える「関係者だけ」の業務タスクの予定。タスク管理アプリが自動で書き込みます。',
         });
@@ -252,6 +253,14 @@ export function createSelfCalendars(): SelfCalendars | null {
         throw new AppError('VALIDATION', 'カレンダーを共有できませんでした。Googleで使っているメールアドレスか確かめてください。正しいのに失敗するときは、管理者に連絡してください');
       }
       if (isNew) save({ ...ids, [staff.id]: id });
+      else if (cal.getName().startsWith('タスク管理_')) {
+        // 前の形の名前なら、設定を保存し直したときに直す。直せなくても設定は成功のまま
+        try {
+          cal.setName(name);
+        } catch (e) {
+          console.error(`カレンダーの名前を直せませんでした（${staff.id}）: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     },
     remove(staffId) {
       const ids = selfCalendarIds();

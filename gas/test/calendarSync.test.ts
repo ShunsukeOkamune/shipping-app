@@ -14,6 +14,7 @@ let acl: Record<string, { id: string; role: string; scope: { type: string; value
 let names: string[] = [];
 let failShare = false;
 let failCreate = '';
+let calNames: Record<string, string> = {};
 
 const wrap = (list: Fake[], e: Fake) => ({
   getId: () => e.id,
@@ -35,6 +36,8 @@ const wrap = (list: Fake[], e: Fake) => ({
 });
 const calendar = (list: Fake[], id = '') => ({
   getId: () => id,
+  getName: () => calNames[id] ?? '',
+  setName: (n: string) => void (calNames[id] = n),
   setSelected() {
     return this;
   },
@@ -75,6 +78,7 @@ beforeEach(() => {
   names = [];
   failShare = false;
   failCreate = '';
+  calNames = {};
   p = { CALENDAR_IDS: '{"kaju":"ck","sanrin":"cs"}', APP_URL: 'https://example.github.io/shipping-app/' };
   vi.stubGlobal('PropertiesService', { getScriptProperties: () => ({ getProperty: (k: string) => p[k] ?? null, setProperty: (k: string, v: string) => void (p[k] = v) }) });
   vi.stubGlobal('CalendarApp', {
@@ -82,6 +86,7 @@ beforeEach(() => {
     createCalendar: (name: string) => {
       const id = `c${++seq}`;
       names.push(name);
+      calNames[id] = name;
       cals[id] = [];
       acl[id] = [{ id: 'user:owner@example.com', role: 'owner', scope: { type: 'user', value: 'owner@example.com' } }];
       return calendar(cals[id], id);
@@ -174,7 +179,7 @@ describe('時刻の位置と、本人用のカレンダー', () => {
 
   it('「自分だけ」は本人用にだけ載り、部門のカレンダーには出ない。設定していない人の分は載せない', () => {
     createSelfCalendars()!.share({ id: 'S002', name: '果樹 太郎' }, 'taro@example.com');
-    expect(names).toEqual(['タスク管理_果樹 太郎(個人)（開発用）']);
+    expect(names).toEqual(['果樹 太郎 タスク管理（開発用）']);
     const own = createSelfCalendars()!.find('S002');
     let t = run(work());
     t = run({ ...t, visibility: 'self' });
@@ -253,6 +258,12 @@ describe('時刻の位置と、本人用のカレンダー', () => {
     expect(readers()).toEqual(['reader:b@example.com']);
     expect(names).toHaveLength(1);
     const id = s.find('S002');
+    // 前の形の名前は、保存し直すと直る。手で付けた名前は変えない
+    for (const [from, to] of [['タスク管理_太郎(個人)', '太郎 タスク管理（開発用）'], ['わたしの予定', 'わたしの予定']]) {
+      calNames[id] = from;
+      s.share(me, 'b@example.com');
+      expect(calNames[id]).toBe(to);
+    }
     s.remove('S002');
     expect([s.find('S002'), cals[id]]).toEqual(['', undefined]);
   });
