@@ -13,6 +13,7 @@ import { INITIAL_STATUS, jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { enqueue, findEntry, holdEntry, removeEntry, type Entry } from '../outbox';
 import { getCached } from '../cache';
+import { holdOnKeyboardClose, pageTop } from '../keyboardHold';
 import { goHome } from '../nav';
 import type { Detail } from './detail';
 import { loadMasters, state } from '../state';
@@ -969,7 +970,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
 /**
  * 選択肢を押したときに、画面の位置を動かさない（2026-12-28 岡宗さんの指示）。
  * - 文字を入れたあとに選択肢を押すと、入力の位置が移ってキーボードが閉じ、画面が上下にずれる。
- *   押しても入力の位置を移さず、キーボードを出したままにする
+ *   押しても入力の位置を移さず、キーボードを出したままにする。それでも閉じたときは holdOnKeyboardClose が位置を保つ
  * - 選んだことで下の欄が消え、ページが短くなると、画面が下に引っ張られる。足りない分だけ下に余白を足す
  */
 function keepPlace(form: HTMLElement): void {
@@ -977,6 +978,17 @@ function keepPlace(form: HTMLElement): void {
     const t = e.target as Element;
     if (t.closest('.field') && t.closest('button, .check')) e.preventDefault();
   });
+  /** ページの top の位置を画面の一番上に置けるよう、足りなければ下に余白を足す。足りていれば余白をなくす */
+  const makeRoom = (top: number) => {
+    const last = form.lastElementChild;
+    if (!last) return;
+    const formTop = form.getBoundingClientRect().top + window.scrollY;
+    const below = document.documentElement.scrollHeight - (formTop + form.offsetHeight);
+    const natural = last.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(form).paddingBottom) - formTop;
+    const need = Math.ceil(top + window.innerHeight - below - formTop);
+    form.style.minHeight = need > natural ? `${need}px` : '';
+  };
+  holdOnKeyboardClose(form, makeRoom);
   let y = -1;
   for (const type of ['click', 'change']) {
     // 押した処理の前：高さを止めておく
@@ -992,13 +1004,8 @@ function keepPlace(form: HTMLElement): void {
     );
     // 押した処理のあと：今の位置を保つのに要る高さだけ残す
     form.addEventListener(type, () => {
-      const last = form.lastElementChild;
-      if (y < 0 || !form.isConnected || !last) return;
-      const top = form.getBoundingClientRect().top;
-      const below = document.documentElement.scrollHeight - (top + window.scrollY + form.offsetHeight);
-      const natural = last.getBoundingClientRect().bottom + parseFloat(getComputedStyle(form).paddingBottom) - top;
-      const need = Math.ceil(window.innerHeight - below - top);
-      form.style.minHeight = need > natural ? `${need}px` : '';
+      if (y < 0 || !form.isConnected) return;
+      makeRoom(pageTop());
       if (window.scrollY !== y) window.scrollTo(0, y);
     });
   }
