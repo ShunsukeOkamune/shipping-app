@@ -9,14 +9,16 @@
 import { NS } from '../ns';
 import { autoDeliveryDate, isDirect, TIME_SLOTS, timeKind } from '../../../gas/src/core/shipping';
 import { COMMON_DEPARTMENT, type Visibility } from '../../../gas/src/core/types';
-import { jstDate } from '../../../gas/src/core/workflow';
+import { INITIAL_STATUS, jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { getCached } from '../cache';
 import { goHome } from '../nav';
 import { cacheDetail, type Detail } from './detail';
 import { loadMasters, state } from '../state';
 import {
+  addLocal,
   CHANNEL_LABELS,
+  isSaving,
   notifyChanged,
   setEdited,
   trackSaving,
@@ -89,17 +91,29 @@ export function renderNewTask(main: HTMLElement, type?: string): void {
   );
 }
 
-/** 変更：詳細を読み込んでからフォームを出す（前回開いた内容があればすぐ出す） */
+/**
+ * 変更：前回開いた内容ですぐフォームを出し、裏で最新を読む（2026-12-28 岡宗さんの指示：通信を待たせない）。
+ * 最新が違っていたら、まだ何も触っていないうちだけ出し直す。触ったあとは入力を優先し、保存のときにサーバーが版の違いを知らせる
+ */
 export async function renderEditTask(main: HTMLElement, id: string): Promise<void> {
   const retry = takeRetry(`#/task/${id}/edit`);
-  mount(main, h('p', { class: 'center muted' }, '読み込み中…'));
+  const cached = isSaving(id) || retry ? null : getCached<Detail>(`detail.${id}`)?.task;
+  let touched = false;
+  if (cached) {
+    renderForm(main, cached.type, cached, null);
+    for (const ev of ['input', 'change', 'click']) main.addEventListener(ev, () => (touched = true), { capture: true });
+  } else {
+    mount(main, h('p', { class: 'center muted' }, '読み込み中…'));
+  }
   try {
     // 裏で保存中なら終わるのを待ってから最新の版を読む（版がずれて「ほかの人が変更しました」にならないように）
     await waitSaving(id);
     const r = await call<{ task: TaskView }>('tasks.get', { id });
-    if (!main.isConnected) return;
+    if (!main.isConnected || touched || (cached && cached.version === r.task.version && cached.status === r.task.status)) return;
     renderForm(main, r.task.type, r.task, retry);
   } catch (e) {
+    // 前回の内容で出せていれば、読めなくてもそのまま入力できる（なくなったタスクは別）
+    if (!main.isConnected || (cached && !(e instanceof ApiError && e.code === 'NOT_FOUND'))) return;
     mount(main, h('div', { class: 'page' }, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした')));
   }
 }
@@ -645,8 +659,9 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     const route = location.hash;
     const values = valuesOf(payload);
     const job = call<TaskView>(task ? 'tasks.update' : 'tasks.create', payload, { write: true });
-    const doneLabel = mode === 'register' ? '本登録しました' : mode === 'draft' ? '仮登録しました' : task ? '変更を保存しました' : '登録しました';
+    const doneLabel = mode === 'register' ? 'を本登録しました' : task ? 'の変更を保存しました' : mode === 'draft' ? 'を仮登録しました' : 'を登録しました';
     const name = headInput.value.trim();
+    let settle: ((saved: TaskView | null) => void) | null = null;
     const fixed = Array.from(heard.values(), (x) => ({ kind: x.kind, heard: x.heard, registered: x.now() }));
 
     if (task) {
@@ -665,7 +680,34 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       goHome();
       toast('保存しています…');
     } else {
-      // 新規：保存を待たずに本日（先の日付なら一覧）へ。保存が終わると一覧に出る
+      // 新規：保存を待たずに本日（先の日付なら一覧）へ。一覧には「登録中…」のカードをすぐ出す
+      settle = addLocal({
+        type,
+        title: '',
+        department: '',
+        status: mode === 'draft' ? 'draft' : INITIAL_STATUS[type],
+        shipDate: '',
+        startDate: '',
+        deliveryDate: '',
+        orderDate: '',
+        customerName: '',
+        shipToName: '',
+        shippingMethod: '',
+        deliveryTime: '',
+        sortKey: 0,
+        assignees: [],
+        channel: '',
+        sourceLink: '',
+        fieldNote: '',
+        createdBy: me.id,
+        createdAt: new Date().toISOString(),
+        completedBy: '',
+        completedAt: '',
+        updatedAt: '',
+        version: 0,
+        items: [],
+        ...(values as Partial<TaskView>),
+      });
       const soon = mode === 'draft' || !payload.shipDate || String(payload.shipDate) <= today;
       location.hash = soon ? '#/' : '#/list';
       toast('登録しています…');
@@ -673,15 +715,17 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     job
       .then((saved) => {
         if (task) setEdited(saved.id, saved);
+        settle?.(saved);
         const old = getCached<Detail>(`detail.${saved.id}`);
         cacheDetail({ task: saved, history: old?.history ?? [], canBack: false });
-        toast(`「${name}」を${doneLabel}`);
+        toast(`「${name}」${doneLabel}`);
         learnNames(fixed);
         notifyChanged();
       })
       .catch((e: unknown) => {
         // 失敗：入力した内容を残したまま入力画面に戻す
         if (task) setEdited(task.id, null);
+        settle?.(null);
         const msg =
           e instanceof ApiError && e.code === 'CONFLICT'
             ? 'ほかの人が先にこのタスクを変更していました。最新の内容に、あなたの入力を重ねて表示しています。確認してもう一度押してください'

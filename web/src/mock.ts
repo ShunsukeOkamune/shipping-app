@@ -260,7 +260,9 @@ const platform: Platform = {
 };
 
 export async function mockHandle(body: string): Promise<any> {
-  await new Promise((r) => setTimeout(r, 200));
+  // 遅い通信・失敗を試すとき：localStorage の shipping.mock.delay（ミリ秒）と shipping.mock.fail（失敗させる操作の名前）
+  await new Promise((r) => setTimeout(r, Number(localStorage.getItem('shipping.mock.delay')) || 200));
+  if (localStorage.getItem('shipping.mock.fail') === JSON.parse(body).action) throw new Error('mock: 通信の失敗');
   const store = loadStore();
   const tables = {} as Record<keyof Db, MemTable<object>>;
   for (const k of Object.keys(KEYS) as (keyof Db)[]) {

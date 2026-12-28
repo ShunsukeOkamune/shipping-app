@@ -248,20 +248,25 @@ function renderReport(body: HTMLElement): void {
       e.preventDefault();
       if (!draft.kind) return toast('種類を選んでください', 'error');
       if (!draft.body.trim()) return toast('内容を入力してください', 'error');
-      void busy(send, async () => {
-        try {
-          const device = [deviceLabel(), appVersion() && `版 ${appVersion()}`].filter(Boolean).join('・');
-          await call('feedback.create', { kind: draft.kind, body: draft.body, device }, { write: true });
-          draft.kind = '';
-          draft.body = '';
+      // 欄はすぐ空にし、送信は裏で行う。失敗したら、書いた内容を欄に戻す
+      const sent = { kind: draft.kind, body: draft.body };
+      const device = [deviceLabel(), appVersion() && `版 ${appVersion()}`].filter(Boolean).join('・');
+      draft.kind = '';
+      draft.body = '';
+      drawForm();
+      toast('送信しています…');
+      call('feedback.create', { ...sent, device }, { write: true })
+        .then(() => {
           toast('送信しました。ありがとうございます');
-          if (!body.isConnected) return;
-          drawForm();
-          await load();
-        } catch (err) {
-          toast(errText(err), 'error');
-        }
-      });
+          if (body.isConnected) void load();
+        })
+        .catch((err: unknown) => {
+          // 続けて別の内容を書き始めていたら、その前に戻す
+          draft.kind ||= sent.kind;
+          draft.body = [sent.body, draft.body].filter(Boolean).join('\n\n');
+          if (body.isConnected) drawForm();
+          toast(`送信できませんでした。内容は入力欄に残しています。${errText(err)}`, 'error');
+        });
     });
     mount(form, el);
   }

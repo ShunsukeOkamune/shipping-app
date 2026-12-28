@@ -18,9 +18,11 @@ import {
   mineToggle,
   replaceTask,
   saveOrder,
+  settleAdded,
   STATUS_LABELS,
   stickyPlaces,
   taskCard,
+  withAdded,
   TYPE_LABELS,
   type TaskList,
   type TaskStatus,
@@ -135,7 +137,8 @@ export function renderList(main: HTMLElement): () => void {
 
   function draw(r: TaskList) {
     if (isDragging()) return; // 並べ替えの最中は描き直さない
-    const tasks = filterMine(applyPending(r.tasks))
+    const here = (t: TaskView) => (!f.department || t.department === f.department) && (!f.type || t.type === f.type);
+    const tasks = filterMine(applyPending(withAdded(r.tasks, here)))
       .sort(compareTasks)
       .filter((t) => {
         const match = !isClosed(t) && (!f.status || t.status === f.status);
@@ -172,9 +175,15 @@ export function renderList(main: HTMLElement): () => void {
   }
 
   let loading = false;
+  /** 読み込み中に、裏の保存が終わった。終わりしだいもう一度読む */
+  let again = false;
   async function load() {
-    if (loading) return;
+    if (loading) {
+      again = true;
+      return;
+    }
     loading = true;
+    const startedAt = Date.now();
     const key = cacheKey();
     try {
       const r = await call<TaskList>('tasks.list', {
@@ -188,6 +197,7 @@ export function renderList(main: HTMLElement): () => void {
       const keep = (current?.tasks ?? []).filter((t) => isClosed(t) && !ids.has(t.id) && sticky.has(t.id));
       if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       current = r;
+      settleAdded(startedAt);
       setUnread(r.unread);
       setCached(key, r);
       draw(r);
@@ -203,9 +213,16 @@ export function renderList(main: HTMLElement): () => void {
       }
     } finally {
       loading = false;
+      if (again) {
+        again = false;
+        if (main.isConnected) void load();
+      }
     }
   }
 
   void load();
-  return autoRefresh(() => void load());
+  return autoRefresh(
+    () => void load(),
+    () => current && draw(current),
+  );
 }

@@ -8,6 +8,7 @@ import { isDragging, sortable } from '../reorder';
 import {
   applyPending,
   autoRefresh,
+  draftDate,
   byOrder,
   filterMine,
   fmtDate,
@@ -16,8 +17,10 @@ import {
   mineToggle,
   replaceTask,
   saveOrder,
+  settleAdded,
   stickyPlaces,
   taskCard,
+  withAdded,
   type TaskList,
   type TaskView,
 } from '../tasks';
@@ -78,7 +81,9 @@ export function renderToday(main: HTMLElement): () => void {
   function draw(r: TaskList) {
     if (isDragging()) return; // 並べ替えの最中は描き直さない
     title.textContent = `本日 ${fmtDate(r.today)}`;
-    const tasks = filterMine(applyPending(r.tasks)).sort(byOrder);
+    // 登録したばかりのものは、サーバーと同じ決まりで本日に出すかを決める
+    const here = (t: TaskView) => (t.status === 'draft' ? draftDate(t) <= r.today : t.shipDate <= (r.tomorrow ?? r.today));
+    const tasks = filterMine(applyPending(withAdded(r.tasks, here))).sort(byOrder);
     // 欄：仮登録・予定日を過ぎたもの・今日の予定・終わったもの（今日終わらせた分）。押したカードは元の欄のまま
     const section = (t: TaskView) =>
       sticky.place(t.id, t.status === 'draft' ? 'draft' : isClosed(t) ? 'closed' : isLate(t, r.today) ? 'late' : 'open');
@@ -145,9 +150,15 @@ export function renderToday(main: HTMLElement): () => void {
   }
 
   let loading = false;
+  /** 読み込み中に、裏の保存が終わった。終わりしだいもう一度読む */
+  let again = false;
   async function load() {
-    if (loading) return;
+    if (loading) {
+      again = true;
+      return;
+    }
     loading = true;
+    const startedAt = Date.now();
     try {
       const r = await call<TaskList>('tasks.list', { scope: 'today', tomorrow: true });
       if (!main.isConnected) return;
@@ -155,6 +166,7 @@ export function renderToday(main: HTMLElement): () => void {
       if (sessionStorage.getItem(LOADED_KEY)) r.tasks.filter(isClosed).forEach((t) => sticky.keep(t.id));
       sessionStorage.setItem(LOADED_KEY, '1');
       current = r;
+      settleAdded(startedAt);
       setUnread(r.unread);
       setCached(CACHE_KEY, r);
       draw(r);
@@ -170,9 +182,16 @@ export function renderToday(main: HTMLElement): () => void {
       }
     } finally {
       loading = false;
+      if (again) {
+        again = false;
+        if (main.isConnected) void load();
+      }
     }
   }
 
   void load();
-  return autoRefresh(() => void load());
+  return autoRefresh(
+    () => void load(),
+    () => current && draw(current),
+  );
 }

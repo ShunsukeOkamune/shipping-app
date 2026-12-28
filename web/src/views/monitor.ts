@@ -251,6 +251,8 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   let loading = false;
   let loadSeq = 0;
   let current: TaskList | null = null;
+  /** 画面ごとの前回の内容。切り替えたときに、読み込みを待たずに出す */
+  const kept = new Map<View, TaskList>();
 
   let closeDoc = () => {};
   function showDocs() {
@@ -275,7 +277,9 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     colsBtn.hidden = v === 'docs';
     loading = false;
     if (v === 'docs') return showDocs();
-    mount(list, h('p', { class: 'mon-empty' }, '読み込み中…'));
+    current = kept.get(v) ?? null;
+    if (current) draw(current);
+    else mount(list, h('p', { class: 'mon-empty' }, '読み込み中…'));
     void load();
   }
 
@@ -308,6 +312,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       }
       current = r;
+      if (v !== 'closed') kept.set(v, r); // 過去の分は探す条件で変わるので覚えない
       draw(r);
       status.textContent =
         v === 'closed'

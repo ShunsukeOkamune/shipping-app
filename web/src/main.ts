@@ -170,7 +170,7 @@ async function route(): Promise<void> {
       renderNewTask(shell('#/new'), id);
       return;
     case 'history':
-      renderHistory(shell('#/history'));
+      cleanup = renderHistory(shell('#/history'));
       return;
     case 'notices':
       renderNotices(shell('#/notices'));

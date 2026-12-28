@@ -107,7 +107,9 @@ export function renderNotices(main: HTMLElement): void {
   readAll.hidden = true;
   mount(main, h('div', { class: 'page narrow' }, h('div', { class: 'row-between' }, h('h1', { class: 'page-title' }, 'お知らせ'), readAll), body, push, selfCalendarCard()));
 
+  let shown: NoticeList | null = null;
   function draw(r: NoticeList) {
+    shown = r;
     readAll.hidden = r.unread === 0;
     mount(
       body,
@@ -128,15 +130,15 @@ export function renderNotices(main: HTMLElement): void {
   }
 
   readAll.addEventListener('click', () =>
-    void busy(readAll, async () => {
-      try {
-        setUnread((await call<{ unread: number }>('notices.read', { all: true }, { write: true })).unread);
-        await load();
-      } catch (e) {
-        toast(text(e), 'error');
-      }
-    }),
-  );
+{
+    // 印はすぐ消し、保存は裏で行う。失敗したら読み直して元に戻す
+    if (shown) draw({ ...shown, unread: 0, notices: shown.notices.map((n) => ({ ...n, read: true })) });
+    setUnread(0);
+    call<{ unread: number }>('notices.read', { all: true }, { write: true })
+      .then((r) => setUnread(r.unread))
+      .catch((e: unknown) => toast(text(e), 'error'))
+      .then(load);
+  });
 
   const cached = getCached<NoticeList>(CACHE_KEY);
   if (cached) draw(cached);

@@ -3,7 +3,7 @@
 import { workTimeText } from '../../../gas/src/core/due';
 import { deliveryText } from '../../../gas/src/core/shipping';
 import type { Visibility } from '../../../gas/src/core/types';
-import { finalStatus, normalizeStatus } from '../../../gas/src/core/workflow';
+import { finalStatus, isStatus, normalizeStatus } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { forgetTask, getCached, setCached } from '../cache';
 import { goHome } from '../nav';
@@ -11,8 +11,9 @@ import { readTaskNotices } from '../notices';
 import { deptName, state } from '../state';
 import {
   canCancel,
-  cancelTask,
+  cancelInBackground,
   CHANNEL_LABELS,
+  deleteInBackground,
   deptBadge,
   fmtDate,
   fmtDateTime,
@@ -23,13 +24,12 @@ import {
   statusBar,
   statusPill,
   taskHeading,
-  transition,
   TYPE_LABELS,
   VISIBILITY_LABELS,
   waitSaving,
   type TaskView,
 } from '../tasks';
-import { busy, confirmDialog, h, mount, toast } from '../ui';
+import { confirmDialog, h, mount, toast } from '../ui';
 
 interface HistoryEntry {
   at: string;
@@ -161,9 +161,11 @@ export function renderDetail(main: HTMLElement, id: string): void {
               onclick: async () => {
                 const ok = await confirmDialog('キャンセルを取り消して、元の状態に戻しますか？', 'キャンセルを取り消す');
                 if (!ok) return;
-                const r = await transition(t, 'back');
-                if (r) toast(`${STATUS_LABELS[r.status]}に戻しました`);
-                onChanged(r ?? undefined);
+                // 戻る先の状態は、履歴の中のいちばん新しいキャンセルの、前の状態
+                const from = entries.find((e) => e.action === 'task.transition' && e.after?.status === 'cancelled')?.before?.status;
+                const to = typeof from === 'string' ? normalizeStatus(from) : null;
+                cancelInBackground(t, 'back', isStatus(to) ? to : null);
+                goHome();
               },
             },
             'キャンセルを取り消す',
@@ -175,9 +177,14 @@ export function renderDetail(main: HTMLElement, id: string): void {
           {
             class: 'btn danger-outline',
             onclick: async () => {
-              const r = await cancelTask(t);
-              if (r) toast('キャンセルにしました');
-              onChanged(r ?? undefined);
+              const ok = await confirmDialog(
+                `「${taskHeading(t)}」をキャンセルにしますか？\n間違えた場合は詳細画面の「キャンセルを取り消す」で元に戻せます。`,
+                'キャンセルにする',
+                true,
+              );
+              if (!ok) return;
+              cancelInBackground(t, 'cancel', 'cancelled');
+              goHome();
             },
           },
           'キャンセルにする',
@@ -196,20 +203,9 @@ export function renderDetail(main: HTMLElement, id: string): void {
         'キャンセル',
       );
       if (!yes) return;
-      await busy(deleteBtn, async () => {
-        try {
-          // 状態の変更などを保存している途中なら、終わってから今の版で消す
-          await waitSaving(id);
-          clearTimeout(refreshTimer);
-          await call('tasks.delete', { id, version: current?.task.version ?? t.version }, { write: true });
-          forgetTask(id);
-          toast(`「${taskHeading(t)}」を削除しました`);
-          if (main.isConnected && location.hash === `#/task/${id}`) goHome();
-        } catch (e) {
-          toast(e instanceof Error ? e.message : '削除できませんでした', 'error');
-          if (main.isConnected) load();
-        }
-      });
+      clearTimeout(refreshTimer);
+      deleteInBackground(current?.task ?? t);
+      goHome();
     });
 
     mount(
@@ -276,7 +272,9 @@ export function renderDetail(main: HTMLElement, id: string): void {
                 { class: 'history' },
                 entries.map((e) => h('li', {}, h('span', { class: 'muted' }, `${fmtDateTime(e.at)} ${e.whoName}`), h('br'), historyText(e))),
               )
-            : h('p', { class: 'muted' }, '履歴はありません'),
+            : stale
+              ? null
+              : h('p', { class: 'muted' }, '履歴はありません'),
           stale ? h('p', { class: 'muted small' }, '最新の内容を読み込み中…') : null,
         ),
         mayDelete ? deleteBtn : null,
