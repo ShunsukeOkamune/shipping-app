@@ -275,10 +275,10 @@ function audit(deps: Deps, actor: Actor, action: string, taskId: string, before:
 }
 
 /** カレンダーなど外への反映。失敗しても操作は成功のまま返す */
-export function runHooks(deps: Deps, task: Task, list: TaskItem[]): Task {
+export function runHooks(deps: Deps, task: Task, list: TaskItem[], onlyStaff?: string): Task {
   if (!deps.hooks?.afterChange) return task;
   try {
-    const r = deps.hooks.afterChange(task, list);
+    const r = deps.hooks.afterChange(task, list, onlyStaff);
     if (r && r.calendarEventId !== undefined && r.calendarEventId !== task.calendarEventId) {
       deps.db.tasks.update(task.id, { calendarEventId: r.calendarEventId });
       return { ...task, calendarEventId: r.calendarEventId };

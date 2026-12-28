@@ -1,4 +1,4 @@
-// 「自分だけ」のタスクを、本人のGoogleカレンダーに出す設定（🔔の画面の下に出す。2026-12-26 岡宗さんの指示）。
+// 「自分だけ」と、自分に見える「関係者だけ」のタスクを、本人のGoogleカレンダーに出す設定（🔔の画面の下に出す。2026-12-26 岡宗さんの指示）。
 import { call } from '../api';
 import { busy, confirmDialog, h, mount, toast } from '../ui';
 
@@ -21,7 +21,7 @@ export function selfCalendarCard(): HTMLElement {
         'section',
         { class: 'card push-card' },
         h('h2', {}, '自分のGoogleカレンダー'),
-        h('p', {}, '「自分だけ」で登録した業務タスクを、自分のGoogleカレンダーに出せます。ほかのスタッフには見えません（会社のGoogleアカウントを開ける管理者を除く）。'),
+        h('p', {}, '「自分だけ」と、自分に見える「関係者だけ」の業務タスクを、自分のGoogleカレンダーに出せます。このカレンダーは、ほかのスタッフには見えません（会社のGoogleアカウントを開ける管理者を除く）。'),
         ...(r.email && !changing ? ready(r) : form(r)),
       ),
     );
@@ -34,7 +34,7 @@ export function selfCalendarCard(): HTMLElement {
       const v = email.value.normalize('NFKC').trim();
       if (!/^\S+@\S+\.\S+$/.test(v)) return toast('Googleのメールアドレスを入れてください', 'error');
       void busy(save, async () => {
-        if (!(await confirmDialog(`${v}\n\nこのアドレスの人に「自分だけ」の予定が見えるようになります。自分のアドレスで間違いありませんか？`, '間違いない'))) return;
+        if (!(await confirmDialog(`${v}\n\nこのアドレスの人に「自分だけ」と「関係者だけ」の予定が見えるようになります。自分のアドレスで間違いありませんか？`, '間違いない'))) return;
         try {
           show(await call<SelfCalendar>('calendar.setSelf', { email: v }, { write: true }));
           toast('カレンダーを用意しました');

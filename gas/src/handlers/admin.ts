@@ -5,6 +5,7 @@ import { generatePin, hashPin } from '../core/pin';
 import { AppError, type Staff } from '../core/types';
 import { revokeSessions, type AuthContext } from './auth';
 import { revokePush } from './notices';
+import { resyncStaffCalendar } from './selfCalendar';
 import { toPublic } from './staffView';
 
 function audit(deps: Deps, ctx: AuthContext | null, action: string, before: unknown, after: unknown) {
@@ -122,6 +123,7 @@ export function updateStaff(deps: Deps, ctx: AuthContext, payload: unknown) {
     { name: s.name, departments: s.departments, role: s.role },
     { name, departments, role: p.role },
   );
+  if (p.role !== s.role) resyncStaffCalendar(deps, { ...s, ...patch });
   return { staff: { ...toPublic({ ...s, ...patch }, deps.now()), version: patch.version } };
 }
 
@@ -142,6 +144,8 @@ export function setStaffActive(deps: Deps, ctx: AuthContext, payload: unknown) {
     revokePush(deps, s.id);
   }
   audit(deps, ctx, p.active ? 'admin.staff.enable' : 'admin.staff.disable', { active: s.active }, { active: p.active });
+  // 無効にした人のカレンダーに、「関係者だけ」の予定を残さない
+  if (p.active !== s.active) resyncStaffCalendar(deps, { ...s, ...patch });
   return { staff: { ...toPublic({ ...s, ...patch }, deps.now()), version: patch.version }, revoked };
 }
 

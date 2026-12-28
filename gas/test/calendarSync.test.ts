@@ -13,6 +13,7 @@ let p: Record<string, string>;
 let acl: Record<string, { id: string; role: string; scope: { type: string; value: string } }[]>;
 let names: string[] = [];
 let failShare = false;
+let failCreate = '';
 
 const wrap = (list: Fake[], e: Fake) => ({
   getId: () => e.id,
@@ -53,6 +54,7 @@ const calendar = (list: Fake[], id = '') => ({
   },
   getEvents: (a: Date, b: Date) => list.filter((e) => e.start < b && e.end > a).map((e) => wrap(list, e)),
   createAllDayEvent: (title: string, start: Date, end: Date, o: { description: string }) => {
+    if (failCreate && id === failCreate) throw new Error('create failed');
     const e = { id: `ev${++seq}@google.com`, title, desc: o.description, start, end };
     list.push(e);
     return wrap(list, e);
@@ -62,8 +64,8 @@ const calendar = (list: Fake[], id = '') => ({
 const iso = (d: Date) => new Date(d.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
 const task = (p: Partial<Task> = {}): Task =>
   ({ id: 'T00012', type: 'order', title: '', department: 'kaju', status: 'todo', shipDate: iso(new Date()), startDate: '', deliveryDate: '', orderDate: '', customerName: 'テスト', shipToName: '', shippingMethod: '', deliveryTime: '', assignees: [], fieldNote: '', calendarEventId: '', createdAt: new Date().toISOString(), ...p }) as Task;
-const db = (tasks: Task[] = [], auditLog: object[] = []) =>
-  Object.fromEntries(Object.entries({ departments: [], shippingMethods: [], staff: [], tasks, auditLog }).map(([k, v]) => [k, { all: () => v }])) as unknown as Db;
+const db = (tasks: Task[] = [], auditLog: object[] = [], staff: object[] = []) =>
+  Object.fromEntries(Object.entries({ departments: [], shippingMethods: [], staff, tasks, auditLog }).map(([k, v]) => [k, { all: () => v }])) as unknown as Db;
 
 beforeEach(() => {
   cals = { ck: [], cs: [] };
@@ -72,6 +74,7 @@ beforeEach(() => {
   acl = {};
   names = [];
   failShare = false;
+  failCreate = '';
   p = { CALENDAR_IDS: '{"kaju":"ck","sanrin":"cs"}', APP_URL: 'https://example.github.io/shipping-app/' };
   vi.stubGlobal('PropertiesService', { getScriptProperties: () => ({ getProperty: (k: string) => p[k] ?? null, setProperty: (k: string, v: string) => void (p[k] = v) }) });
   vi.stubGlobal('CalendarApp', {
@@ -178,12 +181,65 @@ describe('時刻の位置と、本人用のカレンダー', () => {
     expect([cals.ck.length, cals[own].length]).toEqual([0, 1]);
     expect(t.calendarEventId.startsWith('self:S002|')).toBe(true);
     expect(run(work({ id: 'T00013', visibility: 'self', createdBy: 'S003' })).calendarEventId).toBe('');
-    expect(run(work({ id: 'T00014', visibility: 'private' })).calendarEventId).toBe('');
     t = run({ ...t, visibility: '' });
     expect([cals.ck.length, cals[own].length]).toEqual([1, 0]);
     t = run({ ...t, visibility: 'self' });
     createCalendarHooks(db())!.beforeDelete!(t);
     expect([cals.ck.length, cals.cs.length, cals[own].length]).toEqual([0, 0, 0]);
+  });
+
+  describe('関係者だけ', () => {
+    const staff = [
+      { id: 'S001', name: '管理者', role: 'admin', active: true },
+      { id: 'S002', name: '登録', role: 'staff', active: true },
+      { id: 'S003', name: '担当', role: 'staff', active: true },
+      { id: 'S004', name: '別の人', role: 'staff', active: true },
+      { id: 'S005', name: '未設定', role: 'staff', active: true },
+    ];
+    const go = (t: Task, only?: string, list: object[] = staff): Task => ({ ...t, ...createCalendarHooks(db([], [], list))!.afterChange!(t, [], only) });
+    const count = () => ['S001', 'S002', 'S003', 'S004'].map((s) => cals[createSelfCalendars()!.find(s)].length);
+    beforeEach(() => ['S001', 'S002', 'S003', 'S004'].forEach((id) => createSelfCalendars()!.share({ id, name: id }, `${id}@example.com`)));
+
+    it('見える人のカレンダーに1つずつ載り、担当を外すと消える。範囲を変えても残らない', () => {
+      let t = go(work({ visibility: 'private', assignees: ['S003', 'S005'] }));
+      expect([cals.ck.length, ...count()]).toEqual([0, 1, 1, 1, 0]);
+      const before = t.calendarEventId;
+      t = go({ ...t, title: '会議2' });
+      expect(t.calendarEventId).toBe(before);
+      expect(cals[createSelfCalendars()!.find('S003')][0].title).toBe('会議2');
+      t = go({ ...t, assignees: ['S004'] });
+      expect(count()).toEqual([1, 1, 0, 1]);
+      t = go({ ...t, visibility: '' });
+      expect([cals.ck.length, ...count()]).toEqual([1, 0, 0, 0, 0]);
+      t = go({ ...t, visibility: 'private' });
+      expect([cals.ck.length, ...count()]).toEqual([0, 1, 1, 0, 1]);
+      expect(go({ ...t, status: 'cancelled' }).calendarEventId).toBe('');
+      expect(count()).toEqual([0, 0, 0, 0]);
+    });
+
+    it('1人だけを合わせるときは、ほかの人の予定に触らない', () => {
+      let t = go(work({ visibility: 'private', assignees: ['S003'] }), 'S003');
+      expect(count()).toEqual([0, 0, 1, 0]);
+      t = go(t);
+      t = go(t, 'S001', staff.map((s) => (s.id === 'S001' ? { ...s, role: 'staff' } : s)));
+      expect(count()).toEqual([0, 1, 1, 0]);
+      expect(t.calendarEventId.split(' ')).toHaveLength(2);
+    });
+
+    it('1人分で失敗しても、ほかの人の分は載り、やり直しても二重にならない', () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      failCreate = createSelfCalendars()!.find('S002');
+      let t = go(work({ visibility: 'private', assignees: ['S003'] }));
+      expect(count()).toEqual([1, 0, 1, 0]);
+      failCreate = '';
+      t = go(t);
+      expect(count()).toEqual([1, 1, 1, 0]);
+      // 片付けで、正しい予定を消さない
+      expect(removeLeftovers(db([t], [], staff)).removed).toEqual([]);
+      createCalendarHooks(db([], [], staff))!.beforeDelete!(t);
+      expect(count()).toEqual([0, 0, 0, 0]);
+      log.mockRestore();
+    });
   });
 
   it('共有は本人の1人だけ。アドレスを変えると前の人は外れ、やめるとカレンダーごと消える', () => {

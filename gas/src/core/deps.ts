@@ -62,13 +62,13 @@ export interface Db {
  * 失敗してもアプリの操作は止めない。
  */
 export interface TaskHooks {
-  /** 作成・変更・状態変更・キャンセルのあと。戻り値があれば calendarEventId を更新する */
-  afterChange?(task: Task, items: TaskItem[]): { calendarEventId?: string } | void;
+  /** 作成・変更・状態変更・キャンセルのあと。戻り値があれば calendarEventId を更新する。onlyStaff を渡すと、その人の本人用カレンダーだけを合わせる */
+  afterChange?(task: Task, items: TaskItem[], onlyStaff?: string): { calendarEventId?: string } | void;
   /** 完全に削除する前。予定を消せなければエラーを投げる（タスクも消さない） */
   beforeDelete?(task: Task): void;
 }
 
-/** 「自分だけ」のタスクを載せる、本人用のカレンダー（1人に1つ） */
+/** 「自分だけ」「関係者だけ」のタスクを載せる、本人用のカレンダー（1人に1つ） */
 export interface SelfCalendars {
   /** 本人用カレンダーの番号。なければ空 */
   find(staffId: string): string;

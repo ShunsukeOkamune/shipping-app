@@ -1,8 +1,9 @@
-// 「自分だけ」の業務タスクを、本人のGoogleカレンダーに出す設定（2026-12-26 岡宗さんの指示）。
+// 「自分だけ」と、自分に見える「関係者だけ」の業務タスクを、本人のGoogleカレンダーに出す設定（2026-12-26、2026-12-28 岡宗さんの指示）。
 // 会社のアカウントが1人に1つのカレンダーを作り、本人が登録したアドレスだけに「見るだけ」で共有する。
-import { isSelfRef } from '../core/calendar';
+import { dropSelfRef, hasSelfRef } from '../core/calendar';
 import type { Deps } from '../core/deps';
-import { AppError, type Task } from '../core/types';
+import { canSee } from '../core/permissions';
+import { AppError, type Staff, type Task } from '../core/types';
 import { isClosed, normalizeStatus } from '../core/workflow';
 import type { AuthContext } from './auth';
 import { runHooks } from './tasks';
@@ -30,12 +31,30 @@ export function getSelfCalendar(deps: Deps, ctx: AuthContext) {
   return state(deps, ctx);
 }
 
-/** 自分が登録した「自分だけ」のタスク */
-function ownTasks(deps: Deps, staffId: string): Task[] {
+/** 部門のカレンダーに出さないタスクのうち、その人に見えるもの */
+function visibleTasks(deps: Deps, staff: Pick<Staff, 'id' | 'role'>): Task[] {
   return deps.db.tasks
     .all()
-    .filter((t) => t.visibility === 'self' && t.createdBy === staffId)
+    .filter((t) => t.visibility && canSee(t, staff))
     .map((t) => ({ ...t, status: normalizeStatus(t.status) }));
+}
+
+const isOpen = (t: Task) => !isClosed(t) && t.status !== 'cancelled';
+
+/**
+ * 役割や、有効・無効が変わったとき、その人のカレンダーの「関係者だけ」の予定を合わせる。
+ * 見えなくなったものは消し、見えるようになったものは（終わっていなければ）足す
+ */
+export function resyncStaffCalendar(deps: Deps, staff: Pick<Staff, 'id' | 'role' | 'active'>): void {
+  if (!deps.selfCalendars?.find(staff.id)) return;
+  let added = 0;
+  for (const raw of deps.db.tasks.all()) {
+    if (raw.visibility !== 'private') continue;
+    const t = { ...raw, status: normalizeStatus(raw.status) };
+    const has = hasSelfRef(t.calendarEventId, staff.id);
+    const should = staff.active && canSee(t, staff);
+    if (has ? !should : should && isOpen(t) && added++ < MAX_SYNC) runHooks(deps, t, [], staff.id);
+  }
 }
 
 export function setSelfCalendar(deps: Deps, ctx: AuthContext, payload: unknown) {
@@ -50,7 +69,7 @@ export function setSelfCalendar(deps: Deps, ctx: AuthContext, payload: unknown) 
   deps.db.staff.update(ctx.staff.id, { googleEmail: email });
   audit(deps, ctx, true);
   // 今ある、終わっていないタスクを載せる
-  for (const t of ownTasks(deps, ctx.staff.id).filter((x) => !isClosed(x) && x.status !== 'cancelled').slice(0, MAX_SYNC)) runHooks(deps, t, []);
+  for (const t of visibleTasks(deps, ctx.staff).filter(isOpen).slice(0, MAX_SYNC)) runHooks(deps, t, [], ctx.staff.id);
   return state(deps, ctx);
 }
 
@@ -59,6 +78,8 @@ export function clearSelfCalendar(deps: Deps, ctx: AuthContext) {
   deps.selfCalendars?.remove(ctx.staff.id);
   deps.db.staff.update(ctx.staff.id, { googleEmail: '' });
   audit(deps, ctx, false);
-  for (const t of ownTasks(deps, ctx.staff.id)) if (isSelfRef(t.calendarEventId)) deps.db.tasks.update(t.id, { calendarEventId: '' });
+  for (const t of deps.db.tasks.all()) {
+    if (hasSelfRef(t.calendarEventId, ctx.staff.id)) deps.db.tasks.update(t.id, { calendarEventId: dropSelfRef(t.calendarEventId, ctx.staff.id) });
+  }
   return state(deps, ctx);
 }

@@ -1,6 +1,7 @@
 // 部門ごとの共有カレンダー（果樹・山林・緑化）に載せる予定の中身を決める。GASに依存しない（docs/handoff.md 9章、docs/notes.md）。
 import { usesClockTime, workTimeText } from './due';
-import type { Task, TaskItem } from './types';
+import { canSee } from './permissions';
+import type { Staff, Task, TaskItem } from './types';
 import { deliveryText, isClockTime } from './shipping';
 import { draftDate, isClosed, isDateString, STATUS_LABELS } from './workflow';
 
@@ -41,11 +42,16 @@ function itemLongText(i: TaskItem): string {
 /**
  * calendarEventId の保存形式は「部門ID|予定ID」。部門を変えたら、前の部門のカレンダーから消して新しい方に作るため。
  * 「|」のない古い値は、部門に分ける前の1つのカレンダー（CALENDAR_ID）の予定。
+ * 「関係者だけ」は人数分の予定があるので、空白で区切って並べる。
  */
-export function parseEventRef(ref: string): { department: string; eventId: string } | null {
-  if (!ref) return null;
-  const i = ref.indexOf('|');
-  return i < 0 ? { department: '', eventId: ref } : { department: ref.slice(0, i), eventId: ref.slice(i + 1) };
+export function parseEventRefs(refs: string): { department: string; eventId: string }[] {
+  return (refs || '')
+    .split(' ')
+    .filter(Boolean)
+    .map((ref) => {
+      const i = ref.indexOf('|');
+      return i < 0 ? { department: '', eventId: ref } : { department: ref.slice(0, i), eventId: ref.slice(i + 1) };
+    });
 }
 
 export function eventRef(department: string, eventId: string): string {
@@ -54,10 +60,21 @@ export function eventRef(department: string, eventId: string): string {
 
 const SELF = 'self:';
 
-/** 載せるカレンダー：部門ID か、本人用（「self:担当者ID」）。「関係者だけ」は載せないので空 */
-export function calendarKey(t: Pick<Task, 'visibility' | 'department' | 'createdBy'>): string {
-  if (t.visibility === 'self') return `${SELF}${t.createdBy}`;
-  return t.visibility ? '' : t.department;
+export function selfKey(staffId: string): string {
+  return `${SELF}${staffId}`;
+}
+
+/**
+ * 載せるカレンダー：部門ID か、本人用（「self:担当者ID」）。
+ * 「関係者だけ」は、アプリでそのタスクが見える人（登録した人・担当者・管理者）それぞれの本人用（2026-12-28 岡宗さんの指示）
+ */
+export function calendarKeys(
+  t: Pick<Task, 'visibility' | 'department' | 'createdBy' | 'assignees'>,
+  staff: Pick<Staff, 'id' | 'role' | 'active'>[],
+): string[] {
+  if (!t.visibility) return [t.department];
+  if (t.visibility === 'self') return [selfKey(t.createdBy)];
+  return staff.filter((s) => s.active && canSee(t, s)).map((s) => selfKey(s.id));
 }
 
 /** 本人用カレンダーなら担当者ID、部門のカレンダーなら空 */
@@ -65,8 +82,17 @@ export function selfStaffId(key: string): string {
   return key.startsWith(SELF) ? key.slice(SELF.length) : '';
 }
 
-export function isSelfRef(ref: string): boolean {
-  return (ref || '').startsWith(SELF);
+/** その人の本人用カレンダーに予定があるか */
+export function hasSelfRef(refs: string, staffId: string): boolean {
+  return parseEventRefs(refs).some((r) => r.department === selfKey(staffId));
+}
+
+/** その人の分だけを除く（カレンダーごと消したとき） */
+export function dropSelfRef(refs: string, staffId: string): string {
+  return parseEventRefs(refs)
+    .filter((r) => r.department !== selfKey(staffId))
+    .map((r) => (r.department ? eventRef(r.department, r.eventId) : r.eventId))
+    .join(' ');
 }
 
 /** 時刻が片方しか決まっていないときの、予定の長さ（分） */
@@ -103,8 +129,7 @@ export function taskUrl(appUrl: string, id: string): string {
 }
 
 /**
- * 予定の中身。カレンダーに載せないとき（キャンセル・予定日なし・関係者だけのタスク）は null。
- * 「自分だけ」は本人用のカレンダーに載せる（どのカレンダーかは calendarKey）。
+ * 予定の中身。カレンダーに載せないとき（キャンセル・予定日なし）は null。どのカレンダーに載せるかは calendarKeys で決める。
  * - 名前：注文主または件名 品目 数量。終わったものは先頭に「✓」、仮登録は「［仮］」。
  *   種別（社内・業務）は入れない（2026-12-23 岡宗さんの指示）
  *   部門はカレンダーを部門ごとに分けて色で見分けるので、名前には入れない（2026-12-20 岡宗さんの指示）
@@ -114,7 +139,7 @@ export function taskUrl(appUrl: string, id: string): string {
  * - 説明欄：状態・納品先・出荷方法（納品日・時間指定）・品目・担当・備考・詳細画面へのリンク。金額・住所・電話は載せない
  */
 export function eventSpec(task: Task, items: TaskItem[], ctx: EventContext): EventSpec | null {
-  if (task.status === 'cancelled' || task.visibility === 'private') return null;
+  if (task.status === 'cancelled') return null;
   const draft = task.status === 'draft';
   const day = draft ? draftDate(task) : task.shipDate;
   if (!isDateString(day)) return null;

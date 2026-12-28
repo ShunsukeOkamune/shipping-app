@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventRef, eventSpec, parseEventRef, taskUrl, type EventContext } from '../src/core/calendar';
+import { eventRef, eventSpec, parseEventRefs, taskUrl, type EventContext } from '../src/core/calendar';
 import type { Task, TaskItem } from '../src/core/types';
 
 function task(p: Partial<Task> = {}): Task {
@@ -127,16 +127,16 @@ describe('eventSpec', () => {
   });
 });
 
-describe('eventRef / parseEventRef', () => {
+describe('eventRef / parseEventRefs', () => {
   it('部門IDと予定IDを「|」でつなぎ、戻せる', () => {
     expect(eventRef('kaju', 'abc@google.com')).toBe('kaju|abc@google.com');
-    expect(parseEventRef('kaju|abc@google.com')).toEqual({ department: 'kaju', eventId: 'abc@google.com' });
+    expect(parseEventRefs('kaju|abc@google.com')).toEqual([{ department: 'kaju', eventId: 'abc@google.com' }]);
     expect(eventRef('kaju', '')).toBe('');
   });
 
   it('「|」のない古い値は、部門に分ける前のカレンダーの予定として扱う', () => {
-    expect(parseEventRef('abc@google.com')).toEqual({ department: '', eventId: 'abc@google.com' });
-    expect(parseEventRef('')).toBeNull();
+    expect(parseEventRefs('abc@google.com')).toEqual([{ department: '', eventId: 'abc@google.com' }]);
+    expect(parseEventRefs('')).toEqual([]);
   });
 });
 
