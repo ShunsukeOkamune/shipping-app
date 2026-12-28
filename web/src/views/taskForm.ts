@@ -134,7 +134,7 @@ export async function renderEditTask(main: HTMLElement, id: string): Promise<voi
     if (cached && waiting) return;
     const r = await call<{ task: TaskView }>('tasks.get', { id });
     if (!main.isConnected || touched || isSaving(id) || (cached && latestVersion(cached) === r.task.version && cached.status === r.task.status)) return;
-    renderForm(main, r.task.type, r.task, retry);
+    renderForm(main, r.task.type, r.task, retry, !!cached);
   } catch (e) {
     // 前回の内容で出せていれば、読めなくてもそのまま入力できる（なくなったタスクは別）
     if (!main.isConnected || (cached && !(e instanceof ApiError && e.code === 'NOT_FOUND'))) return;
@@ -163,7 +163,8 @@ function dateInput(name: string, value = ''): HTMLInputElement {
 
 type SaveMode = 'save' | 'draft' | 'register';
 
-function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, retry: Retry | null): void {
+/** refreshed：前回の内容で出していた画面を、最新で出し直すとき（見ている位置を動かさない） */
+function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, retry: Retry | null, refreshed = false): void {
   let masters = state.masters;
   const me = state.me!;
   const shipping = type !== 'work';
@@ -447,7 +448,14 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
       ...list.map((s) => {
         const cb = h('input', { type: 'checkbox', value: s.id, checked: assigned.has(s.id) }) as HTMLInputElement;
         cb.addEventListener('change', () => (cb.checked ? assigned.add(s.id) : assigned.delete(s.id)));
-        return h('label', { class: `check${inDept(s) ? '' : ' other-dept'}` }, cb, s.name);
+        const label = h('label', { class: `check${inDept(s) ? '' : ' other-dept'}` }, cb, s.name);
+        // 押してもチェック欄に入力の位置を移さない（キーボードが閉じて画面がずれるため。keepPlace を参照）
+        label.addEventListener('click', (e) => {
+          if (e.target === cb) return;
+          e.preventDefault();
+          cb.click();
+        });
+        return label;
       }),
     );
   }
@@ -946,13 +954,54 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
     need,
     task ? h('a', { class: 'btn link block center-text', href: `#/task/${task.id}` }, '変更せずに戻る') : null,
   );
+  keepPlace(form);
   form.addEventListener('input', updateButtons);
   form.addEventListener('change', updateButtons);
   updateButtons();
+  const typing = main.contains(document.activeElement);
   mount(main, form);
   blank = JSON.stringify(payloadOf());
   if (retry) message.scrollIntoView({ block: 'center' });
-  else headInput.focus();
+  else if (!refreshed) headInput.focus();
+  else if (typing) headInput.focus({ preventScroll: true });
+}
+
+/**
+ * 選択肢を押したときに、画面の位置を動かさない（2026-12-28 岡宗さんの指示）。
+ * - 文字を入れたあとに選択肢を押すと、入力の位置が移ってキーボードが閉じ、画面が上下にずれる。
+ *   押しても入力の位置を移さず、キーボードを出したままにする
+ * - 選んだことで下の欄が消え、ページが短くなると、画面が下に引っ張られる。足りない分だけ下に余白を足す
+ */
+function keepPlace(form: HTMLElement): void {
+  form.addEventListener('mousedown', (e) => {
+    const t = e.target as Element;
+    if (t.closest('.field') && t.closest('button, .check')) e.preventDefault();
+  });
+  let y = -1;
+  for (const type of ['click', 'change']) {
+    // 押した処理の前：高さを止めておく
+    form.addEventListener(
+      type,
+      (e) => {
+        // 音声入力の「入力欄に入れる」や「登録する」は、自分で画面を動かすので対象外
+        y = (e.target as Element).closest('.field') ? window.scrollY : -1;
+        if (y < 0) return;
+        form.style.minHeight = `${form.offsetHeight}px`;
+      },
+      { capture: true },
+    );
+    // 押した処理のあと：今の位置を保つのに要る高さだけ残す
+    form.addEventListener(type, () => {
+      const last = form.lastElementChild;
+      if (y < 0 || !form.isConnected || !last) return;
+      const top = form.getBoundingClientRect().top;
+      const below = document.documentElement.scrollHeight - (top + window.scrollY + form.offsetHeight);
+      const natural = last.getBoundingClientRect().bottom + parseFloat(getComputedStyle(form).paddingBottom) - top;
+      const need = Math.ceil(window.innerHeight - below - top);
+      form.style.minHeight = need > natural ? `${need}px` : '';
+      if (window.scrollY !== y) window.scrollTo(0, y);
+    });
+  }
 }
 
 /** 開いたときから変えた項目だけ。ほかの人の変更とぶつかったとき、触っていない項目まで古い内容に戻さないため */

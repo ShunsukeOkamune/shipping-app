@@ -448,6 +448,11 @@ details.inactive summary {
   cursor: pointer;
 }
 
+/* 押すのは枠全体（label）で受ける */
+.checks .check input {
+  pointer-events: none;
+}
+
 .check input {
   width: 22px;
   height: 22px;
@@ -1972,12 +1977,13 @@ body.monitor-mode .mon-closed .mon-card > .status-bar.big .seg {
   flex: 0 0 auto;
 }
 
+/* 太字にすると幅が変わって並びがずれるので、字のふちを足して太く見せる */
 .chips .chip.on,
 .chips .chip-more.on {
   background: var(--green);
   border-color: var(--green);
   color: #fff;
-  font-weight: 700;
+  -webkit-text-stroke: 0.6px currentcolor;
 }
 
 /* 業務タスクの「何時から」「何時まで」の小見出し */
