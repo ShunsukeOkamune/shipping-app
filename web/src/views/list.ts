@@ -1,7 +1,7 @@
 // タスク一覧：終わっていないものを出荷予定日順に。種別・状態・部門で絞り込む。
 import { setUnread } from '../notices';
 import { NS } from '../ns';
-import { call } from '../api';
+import { call, isDown } from '../api';
 import { getCached, setCached } from '../cache';
 import { isDragging, sortable } from '../reorder';
 import { state } from '../state';
@@ -18,7 +18,7 @@ import {
   mineToggle,
   replaceTask,
   saveOrder,
-  settleAdded,
+  settle,
   STATUS_LABELS,
   stickyPlaces,
   taskCard,
@@ -197,7 +197,7 @@ export function renderList(main: HTMLElement): () => void {
       const keep = (current?.tasks ?? []).filter((t) => isClosed(t) && !ids.has(t.id) && sticky.has(t.id));
       if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       current = r;
-      settleAdded(startedAt);
+      settle(startedAt);
       setUnread(r.unread);
       setCached(key, r);
       draw(r);
@@ -207,7 +207,7 @@ export function renderList(main: HTMLElement): () => void {
       const msg = e instanceof Error ? e.message : '読み込めませんでした';
       if (current) {
         status.textContent = '最新の内容を読み込めませんでした（前回の内容を表示しています）';
-        toast(msg, 'error');
+        if (!isDown()) toast(msg, 'error'); // 電波がないときは、上の帯で知らせている
       } else {
         mount(body, h('p', { class: 'error-box' }, msg));
       }

@@ -6,7 +6,8 @@ import { getCached, setCached } from '../cache';
 import { readFeedbackNotices } from '../notices';
 import { deviceLabel } from '../push';
 import { state } from '../state';
-import { fmtDateTime } from '../tasks';
+import { enqueue } from '../outbox';
+import { fmtDateTime, onSaved, toastSaving } from '../tasks';
 import { busy, h, mount, toast } from '../ui';
 
 type FeedbackView = Feedback & { staffName: string };
@@ -115,6 +116,17 @@ const TOPICS: Topic[] = [
       '右上の🔔を押し、「自分のGoogleカレンダー」にメールアドレスを入れて「カレンダーを作る」を押します。',
       '続けて「Googleカレンダーに表示する」を押し、開いた画面で「追加」を押します。最初の1回だけです。',
       '時間を入れたタスクは、カレンダーのその時間の位置に出ます。',
+    ],
+  },
+  {
+    title: '電波がないとき',
+    lines: [
+      '電波がなくても、登録・変更・状態のボタン・キャンセルは、いつもどおり使えます。端末に保存し、つながったら自動で送ります。',
+      '画面の上に「電波がありません」と出ている間は、ほかの人の画面にはまだ反映されていません。',
+      '「未送信○件」を押すと、まだ送っていないものを確かめたり、直したり、やめたりできます。',
+      'アプリを閉じている間は送りません。電波のある所で一度開いてください。',
+      '「送れなかったもの」が出たら｜ほかの人が先に変えたときなどです。押して内容を確かめ、直すか消してください。',
+      'ログイン、初めて開くタスクの履歴や資料は、電波が必要です。',
     ],
   },
   {
@@ -248,25 +260,22 @@ function renderReport(body: HTMLElement): void {
       e.preventDefault();
       if (!draft.kind) return toast('種類を選んでください', 'error');
       if (!draft.body.trim()) return toast('内容を入力してください', 'error');
-      // 欄はすぐ空にし、送信は裏で行う。失敗したら、書いた内容を欄に戻す
-      const sent = { kind: draft.kind, body: draft.body };
+      // 欄はすぐ空にし、送信は裏で行う。電波がなければ端末に残り、あとで送られる
       const device = [deviceLabel(), appVersion() && `版 ${appVersion()}`].filter(Boolean).join('・');
+      const body = draft.body.trim();
+      toastSaving('送信しています…');
+      enqueue({
+        action: 'feedback.create',
+        payload: { kind: draft.kind, body, device },
+        taskId: '',
+        base: 0,
+        label: body.length > 20 ? `${body.slice(0, 20)}…` : body,
+        what: '不具合・要望の送信',
+        done: '送信しました。ありがとうございます',
+      });
       draft.kind = '';
       draft.body = '';
       drawForm();
-      toast('送信しています…');
-      call('feedback.create', { ...sent, device }, { write: true })
-        .then(() => {
-          toast('送信しました。ありがとうございます');
-          if (body.isConnected) void load();
-        })
-        .catch((err: unknown) => {
-          // 続けて別の内容を書き始めていたら、その前に戻す
-          draft.kind ||= sent.kind;
-          draft.body = [sent.body, draft.body].filter(Boolean).join('\n\n');
-          if (body.isConnected) drawForm();
-          toast(`送信できませんでした。内容は入力欄に残しています。${errText(err)}`, 'error');
-        });
     });
     mount(form, el);
   }
@@ -329,6 +338,11 @@ function renderReport(body: HTMLElement): void {
   }
 
   drawForm();
+  // 送り終えたら、一覧に出す
+  const stop = onSaved(
+    () => (body.isConnected ? void load() : stop()),
+    () => {},
+  );
   const cached = getCached<FeedbackView[]>(cacheKey);
   if (cached) drawList(cached);
   void load();

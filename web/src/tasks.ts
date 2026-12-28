@@ -16,12 +16,15 @@ import {
   STATUS_LABELS,
   TYPE_LABELS,
 } from '../../gas/src/core/workflow';
-import { ApiError, call } from './api';
-import { forgetTask, getCached, setCached } from './cache';
+import { call, isDown, type ApiError } from './api';
+import { forgetTask, getCached, removeCached, setCached } from './cache';
+import { enqueue, entries, isLive, isSaving, removeEntry, waitSaving, type Entry } from './outbox';
+import { overlay } from './outboxCore';
 import { deptName, state } from './state';
 import { confirmDialog, h, swipeToDismiss, toast } from './ui';
 
 export { byOrder, canCancel, draftDate, FLOWS, isClosed, isCompleted, isLate, nextStatuses, selectableStatuses, STATUS_LABELS, TYPE_LABELS };
+export { isSaving, waitSaving };
 export type { TaskItem, TaskStatus, TaskType };
 
 export interface TaskView {
@@ -177,75 +180,139 @@ export function mineToggle(onChange: () => void): HTMLElement {
  */
 export type OnChanged = (updated?: TaskView) => void;
 
-// ---------- 状態の横並びボタン ----------
+// ---------- 保存待ちの内容を画面に重ねる ----------
 // 押した瞬間に画面を変え、保存は裏で行う（GAS の応答に2〜3秒かかるため待たせない）。
-// 保存に失敗したら元の表示に戻してお知らせする。
-// 同じタスクを続けて押したときは、押した順に1つずつ保存する。
-
-/** 保存中の状態と並び順（自動更新で古い表示に戻らないように、一覧の表示に重ねる） */
-const pending = new Map<string, TaskStatus>();
-const pendingKeys = new Map<string, number>();
-const queues = new Map<string, Promise<void>>();
-
-/** 同じタスクの前の保存が終わってから job を行う（押した順に1つずつ保存する） */
-function enqueue(id: string, job: () => Promise<void>): void {
-  const next = waitSaving(id).then(job);
-  queues.set(id, next);
-  void next.finally(() => {
-    if (queues.get(id) === next) queues.delete(id);
-  });
-}
+// 保存する操作は未送信の箱（outbox.ts）に入り、押した順に1件ずつ送られる。電波がなければ端末に残る。
+// 送り終わるまでは箱の中身を、送り終わってから一覧を読み直すまでは下の控えを、一覧の表示に重ねる。
 
 /** 終わりにした直後で、次に描くときに「済」のハンコを押す動きを付けるタスク */
 const justStamped = new Set<string>();
 
-/** 変更画面で保存した内容。一覧がまだ古い版を持っている間だけ、これを代わりに出す */
+/** 保存できた内容。一覧がまだ古い版を持っている間だけ、これを代わりに出す */
 const edited = new Map<string, TaskView>();
-export function setEdited(id: string, t: TaskView | null): void {
-  if (t) edited.set(id, t);
-  else edited.delete(id);
-}
-
-/** 削除したタスク。保存が終わる前から一覧に出さない（番号は使い回さないので、終わったあとも入れたままでよい） */
+/** 削除できたタスク（番号は使い回さないので、入れたままでよい） */
 const removed = new Set<string>();
-
-/** 登録したばかりのタスク。サーバーの一覧に載るまで、手元の内容でカードを出す */
+/** 登録・並べ替えができたもの。サーバーの一覧を読み直すまで使う */
 const added = new Map<string, { task: TaskView; savedAt: number }>();
+const orders = new Map<string, { key: number; savedAt: number }>();
+
 const TEMP_ID = 'new-';
-/** まだ番号のない、登録中のタスクか */
+/** まだ番号のない、登録中・未送信のタスクか */
 export const isAdding = (t: { id: string }): boolean => t.id.startsWith(TEMP_ID);
 
-/** 登録中のカードを出す。戻り値は、保存が終わった・失敗したときに呼ぶ */
-export function addLocal(t: Omit<TaskView, 'id'>): (saved: TaskView | null) => void {
-  const key = `${TEMP_ID}${Date.now()}-${added.size}`;
-  added.set(key, { task: { ...t, id: key }, savedAt: 0 });
-  return (saved) => {
-    if (saved) added.set(key, { task: saved, savedAt: Date.now() });
-    else added.delete(key);
-  };
+const addingEntries = () => entries().filter((e) => e.action === 'tasks.create');
+
+/** 登録中のカードの印 */
+function addingText(t: TaskView): string {
+  const e = addingEntries().find((x) => TEMP_ID + x.id === t.id);
+  if (e?.error) return '送れませんでした';
+  return e?.held ? '直している途中' : e?.tries || isDown() ? '未送信' : '登録中…';
 }
 
 /** 一覧に、登録したばかりでまだ載っていないタスクを足す。match はその画面に出すものか */
 export function withAdded(list: TaskView[], match: (t: TaskView) => boolean): TaskView[] {
-  const extra = Array.from(added.values(), (a) => a.task).filter((t) => match(t) && !list.some((x) => x.id === t.id));
+  const extra = [
+    ...Array.from(added.values(), (a) => a.task).filter((t) => !list.some((x) => x.id === t.id)),
+    ...addingEntries().map((e) => ({ ...(e.patch as unknown as TaskView), id: TEMP_ID + e.id })),
+  ].filter(match);
   return extra.length ? [...list, ...extra] : list;
 }
 
-/** startedAt に始めた読み込みが終わった。それより前に保存が済んだものは一覧に載っているので、手元の分を外す */
-export function settleAdded(startedAt: number): void {
-  for (const [k, a] of added) if (a.savedAt && a.savedAt < startedAt) added.delete(k);
+/** startedAt に始めた読み込みが終わった。それより前に保存が済んだものは一覧に載っているので、手元の控えを外す */
+export function settle(startedAt: number): void {
+  for (const m of [added, orders]) for (const [k, a] of m) if (a.savedAt < startedAt) m.delete(k);
 }
 
-/** 保存中の変更・状態・並び順・削除を重ねた一覧 */
+/** 保存待ち・保存したばかりの変更・状態・並び順・削除を重ねた一覧 */
 export function applyPending(list: TaskView[]): TaskView[] {
-  return list.filter((x) => !removed.has(x.id)).map((x) => {
-    const e = edited.get(x.id);
-    const t = e && x.version < e.version ? e : x;
-    const s = pending.get(t.id);
-    const k = pendingKeys.get(t.id);
-    return s || k ? { ...t, status: s ?? t.status, sortKey: k ?? t.sortKey } : t;
-  });
+  const waiting = entries().filter(isLive);
+  const gone = new Set(waiting.filter((e) => e.action === 'tasks.delete').map((e) => e.taskId));
+  const keys = new Map<string, number>(Array.from(orders, ([id, o]) => [id, o.key]));
+  for (const e of waiting) if (e.action === 'tasks.reorder') (e.payload.ids as string[]).forEach((id, i) => keys.set(id, i + 1));
+  return list
+    .filter((x) => !removed.has(x.id) && !gone.has(x.id))
+    .map((x) => {
+      const e = edited.get(x.id);
+      const t = overlay(e && x.version < e.version ? e : x, waiting);
+      const k = keys.get(t.id);
+      return k ? { ...t, sortKey: k } : t;
+    });
 }
+
+/** 1件に重ねる（詳細・変更の画面） */
+export const withPending = (t: TaskView): TaskView => applyPending([t])[0] ?? t;
+
+/** 自分の保存で進んだ版。画面の内容が保存より前のものでも、「ほかの人が変更した」にならないように */
+export const latestVersion = (t: TaskView): number => Math.max(t.version, edited.get(t.id)?.version ?? 0);
+
+/** 「保存しています…」などのお知らせ。電波がないときは、端末に残したことを伝える */
+export function toastSaving(text: string): void {
+  toast(isDown() ? KEPT_TEXT : text);
+}
+const KEPT_TEXT = '電波がないため、端末に保存しました。つながったら自動で送ります';
+
+// ---------- 未送信の箱からの知らせ（main.ts で startOutbox に渡す） ----------
+
+/** 押してすぐの結果か。時間がたってからの結果は、本人が別のことをしているので、画面を動かさない */
+export const isFresh = (e: Entry): boolean => !e.tries && Date.now() - e.at < 40_000 && document.visibilityState === 'visible';
+const onMonitor = (e: Entry) => e.owner.startsWith('device:');
+/** 新規登録・変更が受け付けられなかったときの動き（taskForm.ts が入れる） */
+let formFailed: (e: Entry) => boolean = () => false;
+export function setFormFailed(fn: (e: Entry) => boolean): void {
+  formFailed = fn;
+}
+let lateSent = 0;
+
+export const outboxHooks = {
+  sent(e: Entry, result: unknown, left: number): void {
+    const r = result as TaskView;
+    const now = Date.now();
+    if (e.action === 'tasks.create') added.set(e.id, { task: r, savedAt: now });
+    if (e.action === 'tasks.reorder') (e.payload.ids as string[]).forEach((id, i) => orders.set(id, { key: i + 1, savedAt: now }));
+    if (e.action === 'tasks.delete') {
+      removed.add(e.taskId);
+      forgetTask(e.taskId);
+    }
+    if (['tasks.create', 'tasks.update', 'tasks.transition'].includes(e.action)) {
+      if (e.taskId) edited.set(r.id, r);
+      const key = `detail.${r.id}`;
+      const old = getCached<{ history: unknown[] }>(key);
+      if (old || e.action !== 'tasks.transition') setCached(key, { task: r, history: old?.history ?? [], canBack: false });
+    }
+    if (!isFresh(e)) lateSent++;
+    else if (e.done) toast(e.done);
+    // 箱から出たあとに描き直す。読み直しは、続けて送るものがなくなってから
+    queueMicrotask(() => notifyChanged(!left));
+  },
+  drained(): void {
+    if (lateSent) toast(`端末にたまっていた${lateSent}件を送りました`);
+    lateSent = 0;
+  },
+  failed(e: Entry, message: string): void {
+    if (e.taskId) removeCached(`detail.${e.taskId}`);
+    document.getElementById('undo-bar')?.remove();
+    const moved = !!e.form && formFailed(e);
+    if (!moved) {
+      toast(`${e.label ? `「${e.label}」` : ''}${e.what}を保存できませんでした。${message}`, 'error');
+      // 見ている前で起きたことはお知らせで足りる。入力した内容のあるものと、あとから分かったものは「未送信」に残す
+      if (onMonitor(e) || (isFresh(e) && !e.form && e.action !== 'feedback.create')) removeEntry(e.id);
+    }
+    notifyChanged();
+  },
+  deferred(e: Entry): void {
+    if (!onMonitor(e)) toast(KEPT_TEXT);
+    notifyChanged(false);
+  },
+  /** もうその状態になっている・もう消えているなら、済んだのと同じ */
+  async recover(e: Entry, err: ApiError): Promise<unknown> {
+    if (e.action === 'tasks.delete' && err.code === 'NOT_FOUND') return { id: e.taskId };
+    if (e.action === 'tasks.transition' && err.code === 'CONFLICT' && e.patch?.status && !onMonitor(e)) {
+      const { task } = await call<{ task: TaskView }>('tasks.get', { id: e.taskId });
+      if (task.status === e.patch.status) return task;
+    }
+    return undefined;
+  },
+};
 
 /** 一覧の並び：仮登録・出荷予定日・時刻の早い順・並べ替えた順（サーバーと同じ） */
 export function compareTasks(a: TaskView, b: TaskView): number {
@@ -261,22 +328,10 @@ export function compareTasks(a: TaskView, b: TaskView): number {
 export function saveOrder(allIds: string[], tasks: TaskView[], redraw: () => void): void {
   const ids = allIds.filter((id) => !isAdding({ id })); // 登録中のものは、まだ番号がない
   if (!ids.length) return redraw();
-  ids.forEach((id, i) => pendingKeys.set(id, i + 1));
+  enqueue({ action: 'tasks.reorder', payload: { ids }, taskId: '', base: 0, label: '', what: '並べ替え' });
   const group = applyPending(tasks.filter((t) => ids.includes(t.id))).sort(byOrder);
   if (group.some((t, i) => t.id !== ids[i])) toast('時間の決まっているカードは、早い順に自動で上に並びます');
   redraw();
-  call('tasks.reorder', { ids }, { write: true })
-    .catch((e: unknown) => {
-      ids.forEach((id) => pendingKeys.delete(id));
-      toast(e instanceof ApiError ? e.message : '並び順を保存できませんでした', 'error');
-      redraw();
-    })
-    .then(() => {
-      // あとから別の並べ替えをしていなければ外す。サーバーの値も同じなので、次の読み込みでも順は変わらない
-      ids.forEach((id, i) => {
-        if (pendingKeys.get(id) === i + 1) pendingKeys.delete(id);
-      });
-    });
 }
 
 export function setStatus(
@@ -287,7 +342,15 @@ export function setStatus(
 ): void {
   const from = t.status;
   if (from === to) return;
-  pending.set(t.id, to);
+  enqueue({
+    action: 'tasks.transition',
+    payload: { id: t.id, action: 'set', to, from },
+    taskId: t.id,
+    base: t.version,
+    patch: { status: to },
+    label: taskHeading(t),
+    what: `「${STATUS_LABELS[to]}」への変更`,
+  });
   // 終わりにした直後の1回だけ、「済」のハンコを押す動きを付ける
   if (isClosed({ ...t, status: to })) justStamped.add(t.id);
   else justStamped.delete(t.id);
@@ -301,23 +364,6 @@ export function setStatus(
   } else {
     toast(`${STATUS_LABELS[to]}に戻しました`);
   }
-  enqueue(t.id, async () => {
-    try {
-      const r = await call<TaskView>('tasks.transition', { id: t.id, action: 'set', to, from }, { write: true });
-      // あとから別の状態を押していなければ、保存された内容で表示し直す
-      if (pending.get(t.id) === to) {
-        pending.delete(t.id);
-        setEdited(r.id, r); // ほかの画面に移っていても、前の状態に戻って見えないように
-        onChanged(r);
-      }
-    } catch (e) {
-      pending.delete(t.id);
-      document.getElementById('undo-bar')?.remove();
-      toast(e instanceof ApiError ? e.message : '保存できませんでした。もう一度押してください', 'error');
-      onChanged(); // 最新を読み直す
-      notifyChanged(); // 詳細から一覧に戻っていたときのため
-    }
-  });
 }
 
 /** 状態を横並びのボタンで選ぶ。今の状態が色付きになる */
@@ -388,69 +434,36 @@ export function toastUndo(message: string, undo: () => void, ms = 5_000): void {
 
 // ---------- 詳細での削除・キャンセル ----------
 // 押したらすぐ元の画面に戻り、保存は裏で行う（2026-12-28 岡宗さんの指示）。
-// 失敗したら、消えたカード・変わった表示を元に戻してお知らせする。
-
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : '電波を確認して、もう一度お試しください');
-
-/** 自分の保存で進んだ版。画面の内容が保存より前のものでも、「ほかの人が変更した」にならないように */
-const latestVersion = (t: TaskView) => Math.max(t.version, edited.get(t.id)?.version ?? 0);
-
-/** 失敗して元に戻す。通信できないときは読み直さず、手元の内容で描き直すだけにする（お知らせが上書きされないように） */
-function restore(message: string, e: unknown): void {
-  toast(message, 'error');
-  notifyChanged(!(e instanceof ApiError && e.code === 'NETWORK'));
-}
+// 受け付けられなかったら、消えたカード・変わった表示を元に戻してお知らせする。
 
 /** 完全に削除する。一覧からはすぐ消える */
 export function deleteInBackground(t: TaskView): void {
   const name = taskHeading(t);
-  removed.add(t.id);
-  toast(`「${name}」を削除しています…`);
-  enqueue(t.id, async () => {
-    try {
-      await call('tasks.delete', { id: t.id, version: latestVersion(t) }, { write: true });
-    } catch (e) {
-      // もうなくなっていたら、消えたのと同じ
-      if (!(e instanceof ApiError && e.code === 'NOT_FOUND')) {
-        removed.delete(t.id);
-        return restore(`「${name}」を削除できませんでした。${errorText(e)}`, e);
-      }
-    }
-    forgetTask(t.id);
-    toast(`「${name}」を削除しました`);
-    notifyChanged();
-  });
+  toastSaving(`「${name}」を削除しています…`);
+  enqueue({ action: 'tasks.delete', payload: { id: t.id }, taskId: t.id, base: latestVersion(t), versioned: true, label: name, what: '削除', done: `「${name}」を削除しました` });
 }
 
 /** キャンセルにする・取り消す。to は変更後の状態（取り消しで、前の状態が分からなければ null） */
 export function cancelInBackground(t: TaskView, action: 'cancel' | 'back', to: TaskStatus | null): void {
   const name = taskHeading(t);
-  const key = `detail.${t.id}`;
-  const before = getCached<{ task: TaskView; history: unknown[]; canBack: boolean }>(key);
-  const remember = (task: TaskView) => setCached(key, { history: [], ...before, task, canBack: false });
-  if (to) {
-    pending.set(t.id, to);
-    remember({ ...t, status: to });
-  }
-  toast(action === 'cancel' ? 'キャンセルにしています…' : 'キャンセルを取り消しています…');
-  enqueue(t.id, async () => {
-    // このあと別の状態を押していたら、そちらの表示を残す
-    const done = () => {
-      if (pending.get(t.id) === to) pending.delete(t.id);
-    };
-    try {
-      const r = await call<TaskView>('tasks.transition', { id: t.id, action, from: t.status }, { write: true });
-      done();
-      setEdited(r.id, r);
-      remember(r);
-      toast(action === 'cancel' ? `「${name}」をキャンセルにしました` : `「${name}」を${STATUS_LABELS[r.status]}に戻しました`);
-      notifyChanged();
-    } catch (e) {
-      done();
-      if (before) setCached(key, before);
-      restore(`「${name}」を変更できませんでした。${errorText(e)}`, e);
-    }
+  const cancel = action === 'cancel';
+  toastSaving(cancel ? 'キャンセルにしています…' : 'キャンセルを取り消しています…');
+  enqueue({
+    action: 'tasks.transition',
+    payload: { id: t.id, action, from: t.status },
+    taskId: t.id,
+    base: t.version,
+    patch: to ? { status: to } : {},
+    label: name,
+    what: cancel ? 'キャンセル' : 'キャンセルの取り消し',
+    done: cancel ? `「${name}」をキャンセルにしました` : `「${name}」のキャンセルを取り消しました`,
   });
+}
+
+/** まだ送っていないキャンセルの、前の状態（取り消しのボタンを出すため） */
+export function waitingCancelFrom(id: string): TaskStatus | null {
+  const e = entries().filter((x) => x.taskId === id && isLive(x) && x.action === 'tasks.transition').pop();
+  return e?.payload.action === 'cancel' ? (e.payload.from as TaskStatus) : null;
 }
 
 /** 詳細をすぐ出せるよう、一覧のカードの内容を覚えておく（履歴は開いてから読む） */
@@ -545,7 +558,11 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
       style: `--dept:${deptColor(t.department)}`,
       'data-id': t.id,
       onclick: () => {
-        if (isAdding(t)) return toast('登録しています。少し待ってから開いてください');
+        if (isAdding(t)) {
+          if (addingText(t) === '登録中…') toast('登録しています。少し待ってから開いてください');
+          else location.hash = '#/outbox';
+          return;
+        }
         seedDetail(t);
         location.hash = `#/task/${t.id}`;
       },
@@ -559,9 +576,10 @@ export function taskCard(t: TaskView, today: string, onChanged: OnChanged): HTML
         deptBadge(t.department),
         typeBadge(t.type),
         privateBadge(t),
+        isDown() && isSaving(t.id) ? h('span', { class: 'badge unsent' }, '未送信') : null,
         h('span', { class: `task-date${late ? ' late' : ''}` }, cardDate(t, today)),
       ),
-      isAdding(t) ? h('span', { class: 'pill' }, '登録中…') : statusPill(t.status),
+      isAdding(t) ? h('span', { class: 'pill' }, addingText(t)) : statusPill(t.status),
     ),
     partiesLine(t, 'task-title'),
     shippingLine(t, 'ship-line'),
@@ -666,27 +684,4 @@ export function autoRefresh(fn: () => void, redraw: () => void, ms = 30_000): ()
     document.removeEventListener('visibilitychange', onVisible);
     stopSaved();
   };
-}
-
-// ---------- 登録・変更の裏での保存 ----------
-// 「登録する」を押したら通信を待たずに次の画面へ進み、保存は裏で行う（岡宗さんの指示：通信で画面が止まらないように）。
-// 保存に失敗したら、入力した内容を残したまま入力画面に戻してお知らせする。
-
-const savingTasks = new Map<string, Promise<unknown>>();
-
-/** このタスクの保存中なら、終わるまで待つ（詳細画面が古い内容を読まないように） */
-export function waitSaving(id: string): Promise<unknown> {
-  return Promise.allSettled([savingTasks.get(id), queues.get(id)]);
-}
-
-/** このタスクの内容・状態を裏で保存している最中か */
-export const isSaving = (id: string): boolean => savingTasks.has(id) || queues.has(id);
-
-export function trackSaving(id: string, job: Promise<unknown>): void {
-  savingTasks.set(id, job);
-  void job
-    .catch(() => undefined)
-    .finally(() => {
-      if (savingTasks.get(id) === job) savingTasks.delete(id);
-    });
 }

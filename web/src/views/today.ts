@@ -2,7 +2,7 @@
 // 「今日の予定」「明日の予定」は横に並んだタブで切り替える（2026-12-23 岡宗さんの指示）。
 // カードは長押しで並べ替えられる（全員で同じ順。新しく登録したものは下に入る）。
 // 前回の内容をすぐ表示し、裏で最新に読み直す。状態のボタンは押した瞬間に表示を変える。
-import { call } from '../api';
+import { call, isDown } from '../api';
 import { getCached, setCached } from '../cache';
 import { isDragging, sortable } from '../reorder';
 import {
@@ -17,7 +17,7 @@ import {
   mineToggle,
   replaceTask,
   saveOrder,
-  settleAdded,
+  settle,
   stickyPlaces,
   taskCard,
   withAdded,
@@ -166,7 +166,7 @@ export function renderToday(main: HTMLElement): () => void {
       if (sessionStorage.getItem(LOADED_KEY)) r.tasks.filter(isClosed).forEach((t) => sticky.keep(t.id));
       sessionStorage.setItem(LOADED_KEY, '1');
       current = r;
-      settleAdded(startedAt);
+      settle(startedAt);
       setUnread(r.unread);
       setCached(CACHE_KEY, r);
       draw(r);
@@ -176,7 +176,7 @@ export function renderToday(main: HTMLElement): () => void {
       const msg = e instanceof Error ? e.message : '読み込めませんでした';
       if (current) {
         status.textContent = '最新の内容を読み込めませんでした（前回の内容を表示しています）';
-        toast(msg, 'error');
+        if (!isDown()) toast(msg, 'error'); // 電波がないときは、上の帯で知らせている
       } else {
         mount(body, h('p', { class: 'error-box' }, msg));
       }

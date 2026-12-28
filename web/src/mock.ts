@@ -262,6 +262,8 @@ const platform: Platform = {
 export async function mockHandle(body: string): Promise<any> {
   // 遅い通信・失敗を試すとき：localStorage の shipping.mock.delay（ミリ秒）と shipping.mock.fail（失敗させる操作の名前）
   await new Promise((r) => setTimeout(r, Number(localStorage.getItem('shipping.mock.delay')) || 200));
+  // shipping.mock.offline を入れると、全部の通信が失敗する
+  if (localStorage.getItem('shipping.mock.offline')) throw new Error('mock: 圏外');
   if (localStorage.getItem('shipping.mock.fail') === JSON.parse(body).action) throw new Error('mock: 通信の失敗');
   const store = loadStore();
   const tables = {} as Record<keyof Db, MemTable<object>>;
@@ -270,9 +272,12 @@ export async function mockHandle(body: string): Promise<any> {
   }
   const deps = { db: tables as unknown as Db, crypto: mockCrypto, now: () => new Date(), pepper: PEPPER, log: console.warn, outbox: [], push: MOCK_PUSH, docs: mockDocs, selfCalendars: mockSelfCalendars };
   const res = handle(body, deps, platform, console.error);
+  const lost = localStorage.getItem('shipping.mock.lost') === JSON.parse(body).action;
   const next = {} as Store;
   for (const k of Object.keys(tables) as (keyof Db)[]) next[k] = tables[k].rows;
   localStorage.setItem(KEY, JSON.stringify(next));
+  // shipping.mock.lost（操作の名前）：サーバーには届いたのに、返事だけが届かない
+  if (lost) throw new Error('mock: 返事が届かない');
   return res;
 }
 

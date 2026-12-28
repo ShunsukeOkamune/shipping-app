@@ -1,5 +1,5 @@
 // 画面の入口。ログイン状態を確かめて、URLの # の後ろで画面を切り替える。
-import { apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
+import { onNet, apiConfigured, call, getToken, setOnAuthLost, setToken, type StaffPublic } from './api';
 import { trackPlace } from './nav';
 import { noticeLink } from './notices';
 import { disablePush, syncPush } from './push';
@@ -31,7 +31,8 @@ function brandAsMonitor(): void {
 }
 import { loadCachedMasters, loadCachedMe, loadMasters, saveMe, state } from './state';
 import { confirmDialog, h, mount, toast } from './ui';
-import { notifyChanged } from './tasks';
+import { entries, kick, startOutbox } from './outbox';
+import { notifyChanged, outboxHooks } from './tasks';
 import { renderAdmin } from './views/admin';
 import { renderDetail } from './views/detail';
 import { renderDocs } from './views/docs';
@@ -39,8 +40,9 @@ import { renderHelp } from './views/help';
 import { renderHistory } from './views/history';
 import { renderList } from './views/list';
 import { renderLogin } from './views/login';
-import { isMonitorDevice, renderMonitor } from './views/monitor';
+import { isMonitorDevice, monitorOwner, renderMonitor } from './views/monitor';
 import { renderNotices } from './views/notices';
+import { renderOutbox, syncBar } from './views/outbox';
 import { renderEditTask, renderNewTask } from './views/taskForm';
 import { renderToday } from './views/today';
 
@@ -56,7 +58,14 @@ function navigate(hash: string) {
 
 async function logout() {
   // 意図せず押したときのため、確認してからログアウトする
-  const ok = await confirmDialog('ログアウトしますか？\n次に使うときは、もう一度PINを入力します。', 'ログアウトする');
+  const unsent = entries().length;
+  const ok = await confirmDialog(
+    unsent
+      ? `まだ送っていないものが${unsent}件あります。\nログアウトすると、次にあなたがこの端末でログインするまで送られません。`
+      : 'ログアウトしますか？\n次に使うときは、もう一度PINを入力します。',
+    'ログアウトする',
+    unsent > 0,
+  );
   if (!ok) return;
   // ログアウトした端末に、通知が届き続けないようにする
   await disablePush().catch(() => {});
@@ -95,6 +104,7 @@ function shell(active: string): HTMLElement {
         h('button', { class: 'nav-link as-button', onclick: () => void logout() }, 'ログアウト'),
       ),
     ),
+    syncBar(),
     main,
     h(
       'nav',
@@ -135,6 +145,7 @@ async function route(): Promise<void> {
     await renderLogin(app, () => {
       navigate('#/');
       void syncPush();
+      kick(); // 前にこの端末で送れなかった分
     });
     return;
   }
@@ -178,6 +189,9 @@ async function route(): Promise<void> {
     case 'docs':
       cleanup = renderDocs(shell('#/docs'), id);
       return;
+    case 'outbox':
+      renderOutbox(shell(''));
+      return;
     case 'help':
       renderHelp(shell('#/help'), id === 'report');
       return;
@@ -205,7 +219,10 @@ window.addEventListener('hashchange', () => {
 // 起動時にサーバーで自分の情報を確かめ直す（無効にされた人はここでログイン画面に戻る）
 // 候補（担当者名など）も、端末に覚えている分で先に表示し、ここで最新に読み直す。
 async function start() {
+  startOutbox(() => monitorOwner() || (state.me?.id ?? ''), outboxHooks);
+  onNet(() => notifyChanged(false)); // 「未送信」の印を描き直す
   await route();
+  kick(); // だれのログインか分かったので、前に送れなかった分を送る
   if (getToken() && apiConfigured() && !isMonitorDevice()) {
     const before = JSON.stringify(state.masters);
     const [me] = await Promise.allSettled([call<{ staff: StaffPublic }>('auth.me'), loadMasters()]);
@@ -215,7 +232,7 @@ async function start() {
       saveMe(me.value.staff);
     }
     // 入力中の画面は作り直さない（書きかけが消えるため）
-    if (changed && !/^#\/(new|help|docs|task\/[^/]+\/edit)/.test(location.hash)) void route();
+    if (changed && !/^#\/(new|help|docs|outbox|task\/[^/]+\/edit)/.test(location.hash)) void route();
     void syncPush();
   }
 }

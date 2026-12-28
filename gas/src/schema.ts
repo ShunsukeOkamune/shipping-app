@@ -52,6 +52,8 @@ export const SHEETS = {
       visibility: 's',
       // 2026-12-26 追加
       startTime: 's',
+      // 2026-12-28 追加
+      requestId: 's',
     },
   },
   taskItems: {

@@ -1,6 +1,6 @@
 // 履歴：発送済・完了・キャンセルを、期間・部門・種別・注文主や品目で探す。
 import { jstDate } from '../../../gas/src/core/workflow';
-import { call } from '../api';
+import { call, isDown } from '../api';
 import { NS } from '../ns';
 import { state } from '../state';
 import { applyPending, isClosed, onSaved, taskCard, TYPE_LABELS, type TaskList } from '../tasks';
@@ -81,7 +81,10 @@ export function renderHistory(main: HTMLElement): () => void {
       draw();
     } catch (e) {
       if (mine !== seq || !main.isConnected) return;
-      if (last?.key === key) return toast(e instanceof Error ? e.message : '読み込めませんでした', 'error');
+      if (last?.key === key) {
+        if (!isDown()) toast(e instanceof Error ? e.message : '読み込めませんでした', 'error');
+        return;
+      }
       current = null;
       mount(body, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした'));
     }

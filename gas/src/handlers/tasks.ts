@@ -303,7 +303,7 @@ function conflict(): never {
 
 // ---------- 操作 ----------
 
-export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): TaskView {
+export function createTask(deps: Deps, ctx: AuthContext, payload: unknown, requestId?: string): TaskView {
   const p = (payload ?? {}) as Input;
   if (!isTaskType(p.type)) throw new AppError('VALIDATION', '種別を選んでください');
   const type = p.type;
@@ -312,6 +312,14 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
   const f = fields(deps, type, p, [], draft);
   if (f.visibility === 'self') f.assignees = [ctx.actor.id];
   const list = items(p.items, type, draft);
+  // 端末にたまっていた登録の送り直し。前に届いていれば、その内容を返す（6時間を過ぎると router の二重送信対策では見分けられないため）
+  const rid = typeof requestId === 'string' ? requestId.slice(0, 80) : '';
+  const same = rid ? deps.db.tasks.find((t) => t.requestId === rid && t.createdBy === ctx.actor.id) : undefined;
+  if (same) {
+    const had = itemsOf(deps, same.id);
+    // 前回が途中で止まり、品目を書けていなかったときは書き足す
+    return view(norm(same), had.length || !list.length ? had : writeItems(deps, same.id, list), ctx);
+  }
   const now = deps.now().toISOString();
   const task: Task = {
     id: nextTaskId(deps),
@@ -329,6 +337,7 @@ export function createTask(deps: Deps, ctx: AuthContext, payload: unknown): Task
     completedAt: '',
     updatedAt: now,
     version: 1,
+    requestId: rid,
     ...f,
   };
   deps.db.tasks.insert(task);

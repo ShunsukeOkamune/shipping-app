@@ -48,7 +48,7 @@ const routes: Record<string, Route> = {
 
   'tasks.list': { role: 'staff', monitor: true, write: false, run: (d, c, p) => tasks.listTasks(d, c, p) },
   'tasks.get': { role: 'staff', write: false, run: (d, c, p) => tasks.getTaskDetail(d, c, p) },
-  'tasks.create': { role: 'staff', write: true, run: (d, c, p) => tasks.createTask(d, c, p) },
+  'tasks.create': { role: 'staff', write: true, run: (d, c, p, r) => tasks.createTask(d, c, p, r.clientRequestId) },
   'tasks.update': { role: 'staff', write: true, run: (d, c, p) => tasks.updateTask(d, c, p) },
   'tasks.transition': { role: 'staff', monitor: true, write: true, run: (d, c, p) => tasks.transitionTask(d, c, p) },
   'tasks.delete': { role: 'lead', write: true, run: (d, c, p) => tasks.deleteTask(d, c, p) },

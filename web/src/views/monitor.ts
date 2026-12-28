@@ -2,6 +2,7 @@
 // 管理画面で発行した「鍵入りのURL」（#/monitor/鍵）を一度開くと、その端末はモニター専用になる。
 import { NS } from '../ns';
 import { jstDate } from '../../../gas/src/core/workflow';
+import { entries } from '../outbox';
 import { ApiError, call, setToken } from '../api';
 import { clearCache } from '../cache';
 import { forgetDocs } from '../docs';
@@ -19,11 +20,13 @@ import {
   isCompleted,
   isLate,
   isUrgent,
+  onSaved,
   itemsList,
   noteLine,
   partiesLine,
   replaceTask,
   saveOrder,
+  settle,
   shippingLine,
   whenBlock,
   statusBar,
@@ -49,6 +52,12 @@ interface MonitorDevice {
 
 export function isMonitorDevice(): boolean {
   return !!localStorage.getItem(DEVICE_KEY);
+}
+
+/** 未送信の箱での、この端末の名前。モニターでなければ空 */
+export function monitorOwner(): string {
+  const d = getDevice();
+  return d ? `device:${d.id}` : '';
 }
 
 function getDevice(): MonitorDevice | null {
@@ -288,6 +297,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
     loading = true;
     const seq = ++loadSeq;
     const v = view;
+    const startedAt = Date.now();
     try {
       if (!state.masters) await loadMasters();
       const payload: Record<string, unknown> = { scope: v };
@@ -312,6 +322,7 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         if (keep.length) r.tasks = [...r.tasks, ...keep].sort(compareTasks);
       }
       current = r;
+      settle(startedAt);
       if (v !== 'closed') kept.set(v, r); // 過去の分は探す条件で変わるので覚えない
       draw(r);
       status.textContent =
@@ -325,7 +336,8 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
         message(root, `${e.message}`);
         return;
       }
-      status.textContent = '通信できませんでした。電波やWi-Fiを確認してください（自動で再試行します）';
+      const unsent = entries().length;
+      status.textContent = `通信できませんでした。Wi-Fiを確認してください（自動で再試行します）${unsent ? `　未送信${unsent}件は、つながったら送ります` : ''}`;
       status.classList.add('error');
     } finally {
       if (seq === loadSeq) loading = false;
@@ -462,8 +474,16 @@ export async function renderMonitor(root: HTMLElement, hash: string): Promise<()
   const refreshId = window.setInterval(() => {
     if (view !== 'closed' && view !== 'docs') void load();
   }, REFRESH_MS);
+  // 押した状態を送り終えたら描き直す。続けて送るものがなくなったら読み直す
+  const stopSaved = onSaved(
+    () => {
+      if (view !== 'closed' && view !== 'docs') void load();
+    },
+    () => current && view !== 'docs' && draw(current),
+  );
   await load();
   return () => {
+    stopSaved();
     clearInterval(clockId);
     clearInterval(refreshId);
     clearTimeout(idleTimer);

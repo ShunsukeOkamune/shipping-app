@@ -9,7 +9,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(['./', './index.html', './manifest.webmanifest']))
+      .then(async (c) => {
+        await c.addAll(['./', './index.html', './manifest.webmanifest']);
+        // 初めて開いた日でも、次から電波なしで開けるように、画面のプログラムも保存しておく
+        const html = await (await c.match('./index.html')).text();
+        await c.addAll(Array.from(new Set(html.match(/assets\/[\w.-]+\.(?:js|css)/g) || []), (f) => `./${f}`));
+      })
       .then(() => self.skipWaiting()),
   );
 });
@@ -34,20 +39,36 @@ self.addEventListener('fetch', (event) => {
   // 本番用の Service Worker は、開発用（dev/ の下）の通信にさわらない
   if (!url.href.startsWith(SCOPE) || (!SCOPE.endsWith('/dev/') && url.href.startsWith(`${SCOPE}dev/`))) return;
 
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      })
-      .catch(() =>
-        caches.match(req).then((hit) => hit || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)),
-      ),
-  );
+  event.respondWith(load(req, url));
 });
+
+const kept = (req) =>
+  caches
+    .open(CACHE)
+    .then((c) => c.match(req).then((hit) => hit || (req.mode === 'navigate' ? c.match('./index.html') : undefined)));
+
+/** 電波が弱くて返事が来ないとき、保存分に切り替えるまでの時間 */
+const WAIT_MS = 4000;
+
+async function load(req, url) {
+  // 名前に内容の印が入ったファイルは中身が変わらないので、保存分があればそれを使う
+  if (/\/assets\//.test(url.pathname)) {
+    const hit = await kept(req);
+    if (hit) return hit;
+  }
+  const net = fetch(req).then((res) => {
+    if (res.ok) {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(req, copy));
+    }
+    return res;
+  });
+  net.catch(() => {});
+  const slow = new Promise((ok) => setTimeout(ok, WAIT_MS));
+  const first = await Promise.race([net.catch(() => null), slow]);
+  if (first) return first;
+  return (await kept(req)) || net;
+}
 
 // ---------- スマホへの通知（送る側は gas/src/gas/push.ts） ----------
 

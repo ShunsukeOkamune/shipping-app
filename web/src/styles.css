@@ -2497,3 +2497,44 @@ html.doc-open body {
 .doc-page .doc-msg {
   color: var(--muted);
 }
+
+/* 電波がない・未送信のお知らせ（上の帯のすぐ下） */
+.sync-bar {
+  display: block;
+  padding: 8px 12px;
+  background: #fff3cd;
+  color: #5d4300;
+  font-size: 0.9rem;
+  text-align: center;
+  text-decoration: none;
+}
+
+.sync-bar[href] {
+  text-decoration: underline;
+}
+
+.sync-bar.failed {
+  background: #c62828;
+  color: #fff;
+}
+
+.sync-bar[hidden] {
+  display: none;
+}
+
+.badge.unsent {
+  background: #fff3cd;
+  color: #5d4300;
+}
+
+.outbox-row {
+  margin-top: 12px;
+}
+
+.outbox-row p {
+  margin: 4px 0;
+}
+
+.outbox-row.failed {
+  border-color: #c62828;
+}

@@ -108,6 +108,8 @@ export interface Task {
   completedAt: string;
   updatedAt: string;
   version: number;
+  /** 登録したときの送信の番号。電波がなく、あとで送り直したときに二重に登録しないため */
+  requestId?: string;
 }
 
 export interface TaskItem {

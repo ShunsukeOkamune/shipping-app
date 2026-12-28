@@ -4,7 +4,7 @@ import { workTimeText } from '../../../gas/src/core/due';
 import { deliveryText } from '../../../gas/src/core/shipping';
 import type { Visibility } from '../../../gas/src/core/types';
 import { finalStatus, isStatus, normalizeStatus } from '../../../gas/src/core/workflow';
-import { ApiError, call } from '../api';
+import { ApiError, call, isDown } from '../api';
 import { forgetTask, getCached, setCached } from '../cache';
 import { goHome } from '../nav';
 import { readTaskNotices } from '../notices';
@@ -26,7 +26,9 @@ import {
   taskHeading,
   TYPE_LABELS,
   VISIBILITY_LABELS,
+  waitingCancelFrom,
   waitSaving,
+  withPending,
   type TaskView,
 } from '../tasks';
 import { confirmDialog, h, mount, toast } from '../ui';
@@ -133,7 +135,9 @@ export function renderDetail(main: HTMLElement, id: string): void {
           forgetTask(id);
           current = null;
         }
-        if (current) toast(e instanceof Error ? e.message : '最新の内容を読み込めませんでした', 'error');
+        // 電波がないときは、上の帯で知らせている
+        if (current && isDown()) draw(current, true);
+        else if (current) toast(e instanceof Error ? e.message : '最新の内容を読み込めませんでした', 'error');
         else mount(main, h('div', { class: 'page' }, h('p', { class: 'error-box' }, e instanceof Error ? e.message : '読み込めませんでした')));
       });
   }
@@ -148,12 +152,14 @@ export function renderDetail(main: HTMLElement, id: string): void {
     refreshTimer = window.setTimeout(load, updated ? 2500 : 0);
   }
 
-  function draw({ task: t, history: entries, canBack }: Detail, stale: boolean) {
+  function draw({ task, history: entries, canBack }: Detail, stale: boolean) {
+    const t = withPending(task); // 保存待ちの変更を重ねる
+    const unsentCancel = waitingCancelFrom(id);
     const draft = t.status === 'draft';
     // 状態を戻すときは横並びのボタンを押せばよいので「1段戻す」は置かない（岡宗さんの指示）。
     // キャンセル中は横並びのボタンが使えないので、「キャンセルを取り消す」だけ出す
     const backBtn =
-      canBack && t.status === 'cancelled'
+      (canBack || unsentCancel) && t.status === 'cancelled'
         ? h(
             'button',
             {
@@ -163,7 +169,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
                 if (!ok) return;
                 // 戻る先の状態は、履歴の中のいちばん新しいキャンセルの、前の状態
                 const from = entries.find((e) => e.action === 'task.transition' && e.after?.status === 'cancelled')?.before?.status;
-                const to = typeof from === 'string' ? normalizeStatus(from) : null;
+                const to = unsentCancel ?? (typeof from === 'string' ? normalizeStatus(from) : null);
                 cancelInBackground(t, 'back', isStatus(to) ? to : null);
                 goHome();
               },
@@ -204,7 +210,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
       );
       if (!yes) return;
       clearTimeout(refreshTimer);
-      deleteInBackground(current?.task ?? t);
+      deleteInBackground(withPending(current?.task ?? t));
       goHome();
     });
 
@@ -275,7 +281,7 @@ export function renderDetail(main: HTMLElement, id: string): void {
             : stale
               ? null
               : h('p', { class: 'muted' }, '履歴はありません'),
-          stale ? h('p', { class: 'muted small' }, '最新の内容を読み込み中…') : null,
+          stale ? h('p', { class: 'muted small' }, isDown() ? '電波がないため、前回読み込んだ内容を出しています' : '最新の内容を読み込み中…') : null,
         ),
         mayDelete ? deleteBtn : null,
       ),

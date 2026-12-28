@@ -53,48 +53,84 @@ export function setOnAuthLost(fn: () => void): void {
   onAuthLost = fn;
 }
 
-function newRequestId(): string {
+export function newRequestId(): string {
   return typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
+
+// ---------- 電波の状態 ----------
+
+let down = false;
+const netListeners: (() => void)[] = [];
+/** 電波がない、またはサーバーにつながらないか */
+export const isDown = (): boolean => down || !navigator.onLine;
+/** つながった・つながらなくなったときに呼ぶ */
+export function onNet(fn: () => void): void {
+  netListeners.push(fn);
+}
+function setDown(v: boolean): void {
+  if (down === v) return;
+  down = v;
+  netListeners.forEach((f) => f());
+}
+window.addEventListener('offline', () => netListeners.forEach((f) => f()));
+window.addEventListener('online', () => {
+  down = false; // まずつながったものとして送ってみる
+  netListeners.forEach((f) => f());
+});
+
+/** 返事をあきらめるまでの時間。電波が弱いと、いつまでも返らないことがあるため（GASの処理は長くて30秒ほど） */
+const TIMEOUT_MS = 60_000;
 
 async function send(body: string): Promise<{ ok: boolean; data?: unknown; error?: { code: string; message: string } }> {
   if (API_URL === 'mock') {
     const { mockHandle } = await import('./mock');
     return mockHandle(body);
   }
-  const res = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body,
-    redirect: 'follow',
-  });
-  if (!res.ok) throw new ApiError('NETWORK', `サーバーにつながりませんでした（${res.status}）`);
-  return res.json();
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS * (body.includes('"docs.get"') ? 3 : 1));
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body,
+      redirect: 'follow',
+      signal: abort.signal,
+    });
+    if (!res.ok) throw new ApiError('NETWORK', `サーバーにつながりませんでした（${res.status}）`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
  * API を呼ぶ。書き込み（write=true）は clientRequestId を付け、通信に失敗したら同じIDで1回だけ再送する。
  * サーバー側は同じIDの2回目を無視するので、二重に登録されることはない。
  */
-export async function call<T>(action: string, payload?: unknown, opts: { write?: boolean } = {}): Promise<T> {
+export async function call<T>(action: string, payload?: unknown, opts: { write?: boolean; requestId?: string } = {}): Promise<T> {
   if (!API_URL) throw new ApiError('CONFIG', 'APIのURLが設定されていません');
-  const clientRequestId = opts.write ? newRequestId() : undefined;
+  const clientRequestId = opts.write ? (opts.requestId ?? newRequestId()) : undefined;
   const body = JSON.stringify({ action, token: getToken() || undefined, payload, clientRequestId });
 
   let r;
   try {
     r = await send(body);
   } catch (e) {
-    if (!opts.write) throw networkError(e);
+    if (!opts.write || !navigator.onLine) {
+      setDown(true);
+      throw networkError(e);
+    }
     try {
       await new Promise((ok) => setTimeout(ok, 1500));
       r = await send(body);
     } catch (e2) {
+      setDown(true);
       throw networkError(e2);
     }
   }
+  setDown(false);
   if (!r.ok) {
     const err = r.error ?? { code: 'SERVER_ERROR', message: 'エラーが起きました' };
     if (err.code === 'AUTH_REQUIRED') {

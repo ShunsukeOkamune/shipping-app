@@ -11,20 +11,21 @@ import { autoDeliveryDate, isDirect, TIME_SLOTS, timeKind } from '../../../gas/s
 import { COMMON_DEPARTMENT, type Visibility } from '../../../gas/src/core/types';
 import { INITIAL_STATUS, jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
+import { enqueue, findEntry, holdEntry, removeEntry, type Entry } from '../outbox';
 import { getCached } from '../cache';
 import { goHome } from '../nav';
-import { cacheDetail, type Detail } from './detail';
+import type { Detail } from './detail';
 import { loadMasters, state } from '../state';
 import {
-  addLocal,
   CHANNEL_LABELS,
+  isFresh,
   isSaving,
-  notifyChanged,
-  setEdited,
-  trackSaving,
+  latestVersion,
+  setFormFailed,
+  toastSaving,
   TYPE_LABELS,
   VISIBILITY_LABELS,
-  waitSaving,
+  withPending,
   type TaskItem,
   type TaskType,
   type TaskView,
@@ -43,24 +44,44 @@ const TYPE_HELP: Record<TaskType, string> = {
 
 type ItemRow = Pick<TaskItem, 'itemName' | 'packSize' | 'unit' | 'quantity' | 'packageCount' | 'spare'>;
 
-/** 裏の保存に失敗したとき、入力画面に戻すための控え（このタブの中だけ） */
+/** 未送信・受け付けられなかったものを、入力画面で直すための印（このタブの中だけ）。内容は未送信の箱に残っている */
 const RETRY_KEY = `${NS}formRetry`;
 interface Retry {
-  route: string;
+  entry: Entry;
   values: Partial<TaskView>;
   message: string;
 }
 
 function takeRetry(route: string): Retry | null {
-  try {
-    const r = JSON.parse(sessionStorage.getItem(RETRY_KEY) ?? 'null') as Retry | null;
-    if (!r || r.route !== route) return null;
-    sessionStorage.removeItem(RETRY_KEY);
-    return r;
-  } catch {
-    return null;
-  }
+  const e = findEntry(sessionStorage.getItem(RETRY_KEY) ?? '');
+  if (!e?.form || e.form.route !== route) return null;
+  sessionStorage.removeItem(RETRY_KEY);
+  return {
+    entry: e,
+    values: e.form.values as Partial<TaskView>,
+    message:
+      e.errorCode === 'CONFLICT'
+        ? 'ほかの人が先にこのタスクを変更していました。最新の内容に、あなたの入力を重ねて表示しています。確認してもう一度押してください'
+        : (e.error ?? 'まだ送っていない内容を直しています。登録すると、前の内容と入れ替わります'),
+  };
 }
+
+/** 入力した内容を出して、直せるようにする。直して保存するまで、元の内容は箱に残る */
+export function openFix(e: Entry): void {
+  if (!e.form) return;
+  if (!e.error) holdEntry(e.id);
+  sessionStorage.setItem(RETRY_KEY, e.id);
+  if (location.hash === e.form.route) window.dispatchEvent(new HashChangeEvent('hashchange'));
+  else location.hash = e.form.route;
+}
+
+// 押してすぐに受け付けられなかったら、入力画面に戻す。別の入力を始めていたら、じゃまをしない
+setFormFailed((e) => {
+  if (!isFresh(e) || /^#\/(new\/|help|task\/[^/]+\/edit)/.test(location.hash)) return false;
+  toast('保存できませんでした。入力画面に戻します', 'error');
+  openFix(e);
+  return true;
+});
 
 /** 新規登録：種別を選ぶ画面 */
 export function renderNewTask(main: HTMLElement, type?: string): void {
@@ -97,7 +118,10 @@ export function renderNewTask(main: HTMLElement, type?: string): void {
  */
 export async function renderEditTask(main: HTMLElement, id: string): Promise<void> {
   const retry = takeRetry(`#/task/${id}/edit`);
-  const cached = isSaving(id) || retry ? null : getCached<Detail>(`detail.${id}`)?.task;
+  const saved = retry ? null : getCached<Detail>(`detail.${id}`)?.task;
+  // 保存待ちの変更があれば重ねる。版はサーバーの値のまま
+  const cached = saved && withPending(saved);
+  const waiting = isSaving(id);
   let touched = false;
   if (cached) {
     renderForm(main, cached.type, cached, null);
@@ -106,10 +130,10 @@ export async function renderEditTask(main: HTMLElement, id: string): Promise<voi
     mount(main, h('p', { class: 'center muted' }, '読み込み中…'));
   }
   try {
-    // 裏で保存中なら終わるのを待ってから最新の版を読む（版がずれて「ほかの人が変更しました」にならないように）
-    await waitSaving(id);
+    // 保存待ちの変更に続けて直すときは、最新を読んでも比べられないので、そのまま使う
+    if (cached && waiting) return;
     const r = await call<{ task: TaskView }>('tasks.get', { id });
-    if (!main.isConnected || touched || (cached && cached.version === r.task.version && cached.status === r.task.status)) return;
+    if (!main.isConnected || touched || isSaving(id) || (cached && latestVersion(cached) === r.task.version && cached.status === r.task.status)) return;
     renderForm(main, r.task.type, r.task, retry);
   } catch (e) {
     // 前回の内容で出せていれば、読めなくてもそのまま入力できる（なくなったタスクは別）
@@ -658,30 +682,33 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
 
     const route = location.hash;
     const values = valuesOf(payload);
-    const job = call<TaskView>(task ? 'tasks.update' : 'tasks.create', payload, { write: true });
     const doneLabel = mode === 'register' ? 'を本登録しました' : task ? 'の変更を保存しました' : mode === 'draft' ? 'を仮登録しました' : 'を登録しました';
     const name = headInput.value.trim();
-    let settle: ((saved: TaskView | null) => void) | null = null;
-    const fixed = Array.from(heard.values(), (x) => ({ kind: x.kind, heard: x.heard, registered: x.now() }));
+    const learn = Array.from(heard.values(), (x) => ({ kind: x.kind, heard: x.heard, registered: x.now() }));
+    // 直した内容と入れ替える
+    if (retry) removeEntry(retry.entry.id);
+    const common = { payload, label: name, done: `「${name}」${doneLabel}`, form: { route, values: (task ? changedOnly(values, task) : values) as Record<string, unknown>, learn } };
 
     if (task) {
       // 変更：保存を待たずに、直前に見ていた本日・一覧・履歴へ戻る（2026-12-22 岡宗さんの指示）。
       // 一覧も詳細も、入力した内容で先に出し、保存が終わったら読み直す
-      const optimistic: TaskView = {
-        ...task,
-        ...(values as Partial<TaskView>),
-        status: mode === 'register' ? 'todo' : task.status,
-        version: task.version + 1,
-      };
-      const old = getCached<Detail>(`detail.${task.id}`);
-      cacheDetail({ task: optimistic, history: old?.history ?? [], canBack: false });
-      setEdited(task.id, optimistic);
-      trackSaving(task.id, job);
       goHome();
-      toast('保存しています…');
+      toastSaving('保存しています…');
+      enqueue({
+        ...common,
+        action: 'tasks.update',
+        taskId: task.id,
+        base: latestVersion(task),
+        versioned: true,
+        patch: { ...values, ...(mode === 'register' ? { status: 'todo' } : {}) },
+        what: '変更',
+      });
     } else {
       // 新規：保存を待たずに本日（先の日付なら一覧）へ。一覧には「登録中…」のカードをすぐ出す
-      settle = addLocal({
+      const soon = mode === 'draft' || !payload.shipDate || String(payload.shipDate) <= today;
+      location.hash = soon ? '#/' : '#/list';
+      toastSaving('登録しています…');
+      const card: Omit<TaskView, 'id'> = {
         type,
         title: '',
         department: '',
@@ -707,36 +734,9 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         version: 0,
         items: [],
         ...(values as Partial<TaskView>),
-      });
-      const soon = mode === 'draft' || !payload.shipDate || String(payload.shipDate) <= today;
-      location.hash = soon ? '#/' : '#/list';
-      toast('登録しています…');
+      };
+      enqueue({ ...common, action: 'tasks.create', taskId: '', base: 0, patch: { ...card }, what: mode === 'draft' ? '仮登録' : '登録' });
     }
-    job
-      .then((saved) => {
-        if (task) setEdited(saved.id, saved);
-        settle?.(saved);
-        const old = getCached<Detail>(`detail.${saved.id}`);
-        cacheDetail({ task: saved, history: old?.history ?? [], canBack: false });
-        toast(`「${name}」${doneLabel}`);
-        learnNames(fixed);
-        notifyChanged();
-      })
-      .catch((e: unknown) => {
-        // 失敗：入力した内容を残したまま入力画面に戻す
-        if (task) setEdited(task.id, null);
-        settle?.(null);
-        const msg =
-          e instanceof ApiError && e.code === 'CONFLICT'
-            ? 'ほかの人が先にこのタスクを変更していました。最新の内容に、あなたの入力を重ねて表示しています。確認してもう一度押してください'
-            : e instanceof ApiError
-              ? e.message
-              : '保存できませんでした。電波を確認して、もう一度押してください';
-        sessionStorage.setItem(RETRY_KEY, JSON.stringify({ route, values, message: msg } satisfies Retry));
-        toast('保存できませんでした。入力画面に戻します', 'error');
-        if (location.hash === route) window.dispatchEvent(new HashChangeEvent('hashchange'));
-        else location.hash = route;
-      });
   }
 
   // ---- 音声で入力（新規登録だけ） ----
@@ -953,6 +953,13 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
   blank = JSON.stringify(payloadOf());
   if (retry) message.scrollIntoView({ block: 'center' });
   else headInput.focus();
+}
+
+/** 開いたときから変えた項目だけ。ほかの人の変更とぶつかったとき、触っていない項目まで古い内容に戻さないため */
+function changedOnly(values: Partial<TaskView>, before: TaskView): Partial<TaskView> {
+  const norm = (k: string, v: unknown) =>
+    JSON.stringify(k === 'items' ? (v as TaskItem[]).map((i) => [i.itemName, i.packSize || 0, i.unit, i.quantity, i.packageCount, i.spare]) : (v ?? ''));
+  return Object.fromEntries(Object.entries(values).filter(([k, v]) => norm(k, v) !== norm(k, before[k as keyof TaskView])));
 }
 
 /** 送る内容を、画面の表示用（詳細の先出し・入力画面に戻すとき）の形にする */
