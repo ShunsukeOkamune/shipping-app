@@ -4,7 +4,7 @@
 // 閉じる直前の位置を覚えておき、動かされたらすぐに戻す。
 
 /** キーボードを出す入力欄か（日付や一覧は、別の画面が開くので含めない） */
-function isTextBox(el: EventTarget | null): el is HTMLElement {
+export function isTextBox(el: EventTarget | null): el is HTMLElement {
   if (el instanceof HTMLTextAreaElement) return true;
   return el instanceof HTMLInputElement && ['text', 'url', 'email', 'number', 'tel', 'search', 'password'].includes(el.type);
 }
@@ -37,6 +37,15 @@ function keyboardOpen(): boolean {
   return full.height - vv.height > KEYBOARD_MIN;
 }
 
+/** 上の見出しにもキーボードにも隠れず、全部見えているか */
+function inSight(el: HTMLElement): boolean {
+  const vv = viewport();
+  if (!vv) return false;
+  const r = el.getBoundingClientRect();
+  const head = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+  return r.top >= Math.max(head, vv.offsetTop) && r.bottom <= vv.offsetTop + vv.height;
+}
+
 /**
  * form を出している間、キーボードを閉じたときに画面の位置を保つ。
  * makeRoom(top)：top の位置を保てるよう、ページの下に足りない分の余白を足す
@@ -61,6 +70,7 @@ export function holdOnKeyboardClose(form: HTMLElement, makeRoom: (top: number) =
   /** 指で押したときの位置。スクロールの指なら null */
   let tapped: number | null = null;
   let tappedAt = 0;
+  let tappedOn: Element | null = null;
   let open = keyboardOpen();
   let holding = 0;
   let until = 0;
@@ -104,7 +114,8 @@ export function holdOnKeyboardClose(form: HTMLElement, makeRoom: (top: number) =
   on(window, 'scroll', record);
   on(vv, 'scroll', record);
 
-  on(document, 'pointerdown', () => {
+  on(document, 'pointerdown', (e) => {
+    tappedOn = e.target as Element;
     stop();
     tapped = pageTop();
     tappedAt = performance.now();
@@ -129,7 +140,13 @@ export function holdOnKeyboardClose(form: HTMLElement, makeRoom: (top: number) =
     if (open && isTextBox(e.target) && !isTextBox((e as FocusEvent).relatedTarget)) hold();
   });
   on(form, 'focusin', (e) => {
-    if (isTextBox(e.target)) stop();
+    const el = e.target;
+    if (!isTextBox(el)) return;
+    stop();
+    // 入力中に別の欄を押した：キーボードは開いたまま。押した欄が見えていれば、画面を動かさない
+    // （隠れていれば、ブラウザが見える位置へ出すのに任せる）
+    const byTap = tapped !== null && performance.now() - tappedAt < HOLD_MS && (tappedOn === el || !!tappedOn?.closest('label')?.contains(el));
+    if (open && byTap && inSight(el)) hold();
   });
   // キーボードが閉じた（端末の戻る操作など、欄から外れないまま閉じたときも）
   const resized = () => {

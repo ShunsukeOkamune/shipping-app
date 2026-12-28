@@ -13,7 +13,7 @@ import { INITIAL_STATUS, jstDate } from '../../../gas/src/core/workflow';
 import { ApiError, call } from '../api';
 import { enqueue, findEntry, holdEntry, removeEntry, type Entry } from '../outbox';
 import { getCached } from '../cache';
-import { holdOnKeyboardClose, pageTop } from '../keyboardHold';
+import { holdOnKeyboardClose, isTextBox, pageTop } from '../keyboardHold';
 import { goHome } from '../nav';
 import type { Detail } from './detail';
 import { loadMasters, state } from '../state';
@@ -450,7 +450,7 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
         const cb = h('input', { type: 'checkbox', value: s.id, checked: assigned.has(s.id) }) as HTMLInputElement;
         cb.addEventListener('change', () => (cb.checked ? assigned.add(s.id) : assigned.delete(s.id)));
         const label = h('label', { class: `check${inDept(s) ? '' : ' other-dept'}` }, cb, s.name);
-        // 押してもチェック欄に入力の位置を移さない（キーボードが閉じて画面がずれるため。keepPlace を参照）
+        // 押してもチェック欄に入力の位置を移さない（移した先へブラウザが画面を動かさないように。keepPlace を参照）
         label.addEventListener('click', (e) => {
           if (e.target === cb) return;
           e.preventDefault();
@@ -969,14 +969,15 @@ function renderForm(main: HTMLElement, type: TaskType, task: TaskView | null, re
 
 /**
  * 選択肢を押したときに、画面の位置を動かさない（2026-12-28 岡宗さんの指示）。
- * - 文字を入れたあとに選択肢を押すと、入力の位置が移ってキーボードが閉じ、画面が上下にずれる。
- *   押しても入力の位置を移さず、キーボードを出したままにする。それでも閉じたときは holdOnKeyboardClose が位置を保つ
+ * - 文字を入れたあとに選択肢を押したら、入力を終えてキーボードを閉じる。画面の位置は holdOnKeyboardClose が保つ。
+ *   （入力の印を欄に残すと、Androidは押すたびにその欄の位置へ画面を戻してしまう）
  * - 選んだことで下の欄が消え、ページが短くなると、画面が下に引っ張られる。足りない分だけ下に余白を足す
  */
 function keepPlace(form: HTMLElement): void {
   form.addEventListener('mousedown', (e) => {
     const t = e.target as Element;
-    if (t.closest('.field') && t.closest('button, .check')) e.preventDefault();
+    const typing = document.activeElement;
+    if (t.closest('.field') && t.closest('button, .check') && isTextBox(typing)) typing.blur();
   });
   /** ページの top の位置を画面の一番上に置けるよう、足りなければ下に余白を足す。足りていれば余白をなくす */
   const makeRoom = (top: number) => {
